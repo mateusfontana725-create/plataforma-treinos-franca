@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1014">
+  <title>Meu Treino</title>
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="topo-int">
+      <div class="marca" id="marca">Meu <span>Treino</span></div>
+      <button class="btn btn-fantasma btn-peq oculto" id="btnTrocar" type="button">Trocar código</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Entrada do código -->
+    <section id="telaCodigo">
+      <div class="card">
+        <h1>Seu treino</h1>
+        <p class="sub">Digite o código que seu professor enviou.</p>
+        <form id="formCodigo" autocomplete="off">
+          <label for="codigo">Código</label>
+          <input id="codigo" name="codigo" type="text" inputmode="text" autocapitalize="none"
+                 autocorrect="off" spellcheck="false" placeholder="ex.: joao123" required maxlength="40">
+          <div style="margin-top:14px">
+            <button class="btn btn-primario btn-bloco" type="submit" id="btnVer">Ver meu treino</button>
+          </div>
+        </form>
+        <div id="msgCodigo"></div>
+        <p class="sub oculto" id="avisoDemo" style="margin-top:12px">
+          <span class="badge badge-demo">DEMONSTRAÇÃO</span> Use o código <b>demo</b>.
+        </p>
+      </div>
+    </section>
+
+    <!-- Treino -->
+    <section id="telaTreino" class="oculto">
+      <div class="card">
+        <div class="rotulo">Aluno</div>
+        <h1 id="nomeAluno"></h1>
+        <div id="infoAluno"></div>
+      </div>
+      <div class="abas" id="abas" role="tablist"></div>
+      <div id="listaExercicios"></div>
+    </section>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/aluno.js"></script>
+</body>
+</html>
