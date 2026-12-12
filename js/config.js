@@ -19,5 +19,7 @@ window.CONFIG = {
 
   NOME_ACADEMIA: 'Treinos Franca',
   NOME_PROFESSOR: 'Professor',
-  WHATSAPP_PROFESSOR: ''
+  WHATSAPP_PROFESSOR: '',
+  // Link oficial do app (produção), usado nas mensagens de acesso. Também dá para mudar em Configurações.
+  LINK_APP: ''
 };

@@ -98,6 +98,10 @@
     return 'https://wa.me/' + n + (texto ? '?text=' + encodeURIComponent(texto) : '');
   }
   function urlBase() { return location.href.split('#')[0].split('?')[0]; }
+  // Link oficial (o de produção) para mandar a alunos e professores. Sem ele, usa o endereço aberto agora.
+  function linkApp() { return String(CFG.LINK_APP || '').trim() || urlBase(); }
+  // Links de teste da Vercel (preview) pedem login na Vercel: não servem para mandar a ninguém.
+  function ehLinkPreview(u) { return /\.vercel\.app/.test(u) && /-[a-z0-9]{9}-[a-z0-9-]+-projects?-|-git-/.test(u); }
 
   /* ---------- Toast / modal ---------- */
   function toast(msg, tipo, ms) {
@@ -577,7 +581,7 @@
    * Início
    * ================================================================ */
   // Configurações editáveis pelo app (tabela config_publica) sobrepõem as de js/config.js.
-  var MAPA_CONFIG = { nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR' };
+  var MAPA_CONFIG = { nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR', link_app: 'LINK_APP' };
   var PADRAO_CONFIG = {};
   Object.keys(MAPA_CONFIG).forEach(function (k) { PADRAO_CONFIG[k] = CFG[MAPA_CONFIG[k]] || ''; });
   function aplicarConfig(o) {
@@ -610,7 +614,7 @@
     ic: ic, esc: esc, urlSegura: urlSegura, $: $, $$: $$, avatar: avatar, iniciais: iniciais,
     dataBR: dataBR, horaBR: horaBR, dataHoraBR: dataHoraBR, chaveDia: chaveDia, relativo: relativo,
     inicioDoDia: inicioDoDia, inicioDaSemana: inicioDaSemana, diasEntre: diasEntre,
-    duracaoMin: duracaoMin, duracaoTxt: duracaoTxt, letraTreino: letraTreino, whatsLink: whatsLink, urlBase: urlBase,
+    duracaoMin: duracaoMin, duracaoTxt: duracaoTxt, letraTreino: letraTreino, whatsLink: whatsLink, urlBase: urlBase, linkApp: linkApp, ehLinkPreview: ehLinkPreview,
     toast: toast, erro: erro, modal: modal, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
     montarChat: montarChat, bip: bip, recontar: recontar
   };

@@ -48,7 +48,7 @@
   }
   function textoAcesso(aluno, senha) {
     return 'Olá, ' + aluno.nome.split(' ')[0] + '! Seu acesso à plataforma de treinos ' + (CFG.NOME_ACADEMIA || '') + ':\n\n' +
-      'Link: ' + U.urlBase() + '\nUsuário: ' + aluno.usuario + (senha ? '\nSenha: ' + senha : '') +
+      'Link: ' + U.linkApp() + '\nUsuário: ' + aluno.usuario + (senha ? '\nSenha: ' + senha : '') +
       '\n\nDica: no celular, adicione o site à tela de início para abrir como aplicativo.';
   }
   function mostrarAcesso(aluno, senha) {
@@ -57,6 +57,8 @@
     return U.modal({
       titulo: 'Acesso de ' + aluno.nome,
       html: '<p class="sub">Envie estes dados para o aluno.' + (senha ? ' <b>Anote a senha agora</b>: depois ela não aparece mais (dá para redefinir).' : '') + '</p>' +
+        (U.ehLinkPreview(U.linkApp()) ? '<div class="msg msg-aviso" style="margin-top:0">Este link é de <b>teste</b> da Vercel e pede login na Vercel. ' +
+          (ehAdmin() ? 'Coloque o link oficial em <b>Configurações › Link oficial do app</b>.' : 'Peça ao administrador para colocar o link oficial em Configurações.') + '</div>' : '') +
         '<textarea readonly style="min-height:170px" id="txtAcesso">' + esc(texto) + '</textarea>',
       botoes: [
         { texto: ic('copiar', 'p') + 'Copiar', acao: function (f) {
@@ -1127,10 +1129,12 @@
             '<div class="inteiro"><label>Nome da academia / marca</label><input name="nome_academia" maxlength="60" value="' + esc(pub.nome_academia || CFG.NOME_ACADEMIA || '') + '" placeholder="Treinos Franca"></div>' +
             '<div><label>Nome padrão do professor (aluno sem professor)</label><input name="nome_professor" maxlength="60" value="' + esc(pub.nome_professor || '') + '" placeholder="' + esc(API.perfil().nome) + '"></div>' +
             '<div><label>WhatsApp do professor</label><input name="whatsapp_professor" inputmode="tel" maxlength="30" value="' + esc(pub.whatsapp_professor || '') + '" placeholder="(16) 99999-9999"></div>' +
+            '<div class="inteiro"><label>Link oficial do app (vai nas mensagens de acesso)</label><input name="link_app" type="url" maxlength="200" value="' + esc(pub.link_app || '') + '" placeholder="https://seu-app.vercel.app/"></div>' +
             '<div class="inteiro btns mt"><button class="btn btn-primario" type="submit">Salvar</button></div></form></div>' +
         '<div class="card"><h3>Meu perfil</h3><p class="sub">Seu nome, telefone e senha de acesso.</p><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
         '<div class="card"><h3>Link da plataforma</h3><p class="sub">É o mesmo link para você e para os alunos. Cada um vê só o que pode.</p>' +
-          '<div class="linha nowrap"><input readonly value="' + esc(U.urlBase()) + '" id="linkApp"><button class="btn" id="btnCopiarLink">' + ic('copiar', 'p') + '</button></div></div>' +
+          (U.ehLinkPreview(U.linkApp()) ? '<div class="msg msg-aviso">Este é um link de <b>teste</b> da Vercel (pede login na Vercel). Preencha o <b>link oficial</b> acima.</div>' : '') +
+          '<div class="linha nowrap"><input readonly value="' + esc(U.linkApp()) + '" id="linkApp"><button class="btn" id="btnCopiarLink">' + ic('copiar', 'p') + '</button></div></div>' +
 
         '<div class="card"><h3>Notificações neste aparelho</h3>' +
           '<p class="sub">Situação: <b>' + ({ granted: 'ativadas', denied: 'bloqueadas no navegador', 'default': 'ainda não autorizadas' }[permissao] || permissao) + '</b>. ' +
@@ -1152,6 +1156,8 @@
         e.preventDefault();
         var v = U.valoresForm(e.target);
         if (!v.nome_professor) v.nome_professor = API.perfil().nome;
+        if (v.link_app && !/^https?:\/\//.test(v.link_app)) return U.toast('O link precisa começar com https://', 'erro');
+        if (v.link_app && !/\/$/.test(v.link_app)) v.link_app += '/';
         API.salvarConfigPublica(v).then(function () {
           CFG.NOME_ACADEMIA = v.nome_academia || CFG.NOME_ACADEMIA;
           return App.recarregarConfig();
