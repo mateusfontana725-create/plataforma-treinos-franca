@@ -60,7 +60,8 @@
     function ok(res) {
       if (res.error) {
         var m = res.error.message || String(res.error);
-        if (/Invalid login credentials/i.test(m)) m = 'Usuário ou senha incorretos.';
+        if (/Invalid login credentials/i.test(m)) m = 'Usuário ou senha incorretos. Professor: use o e-mail completo cadastrado no Supabase.';
+        else if (/Email not confirmed/i.test(m)) m = 'Login ainda não confirmado. No Supabase, em Authentication > Users, confirme o usuário (ou recrie marcando "Auto Confirm User").';
         else if (/JWT expired|invalid JWT/i.test(m)) m = 'Sua sessão expirou. Entre novamente.';
         else if (/Failed to fetch|NetworkError/i.test(m)) m = 'Sem conexão com o servidor. Verifique sua internet.';
         throw new Error(m);
@@ -482,7 +483,13 @@
         var db = ler();
         var u = String(usuario || '').trim().toLowerCase();
         var p = db.perfis.filter(function (x) { return x.usuario === u || x.email === u || x.email === emailDoUsuario(u); })[0];
-        if (!p || db.senhas[p.id] !== senha) return atraso().then(function () { return falha('Usuário ou senha incorretos.'); });
+        if (!p || db.senhas[p.id] !== senha) {
+          return atraso().then(function () {
+            return falha(u.indexOf('@') >= 0
+              ? 'O app está em MODO DEMONSTRAÇÃO: o Supabase ainda não foi configurado em js/config.js, então logins do Supabase não funcionam aqui.'
+              : 'Usuário ou senha incorretos.');
+          });
+        }
         perfil = copia(p);
         try { sessionStorage.setItem(CHAVE_SESSAO, p.id); } catch (e) { /* ignora */ }
         return atraso(perfil);

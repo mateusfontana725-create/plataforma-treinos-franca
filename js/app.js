@@ -226,7 +226,7 @@
         '<h1 class="centro">' + esc(CFG.NOME_ACADEMIA || 'Treinos') + '</h1>' +
         '<p class="sub centro">Entre com o usuário e a senha que você recebeu.</p>' +
         '<form class="card mt" id="formLogin" autocomplete="on">' +
-          '<label for="lUsuario">Usuário</label>' +
+          '<label for="lUsuario">Usuário <span class="peq">(professor: seu e-mail)</span></label>' +
           '<input id="lUsuario" name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="ex.: joao.silva">' +
           '<label for="lSenha">Senha</label>' +
           '<input id="lSenha" name="senha" type="password" autocomplete="current-password" required>' +
