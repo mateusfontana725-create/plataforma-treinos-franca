@@ -1,11 +1,20 @@
 /*
- * Configuração compartilhada pelas páginas do aluno e do professor.
+ * Configuração da plataforma — o ÚNICO arquivo que você precisa editar.
  *
- * API_URL: URL do App da Web do Google Apps Script (termina em /exec).
- *          Deixe vazio ('') para usar o MODO DEMONSTRAÇÃO (dados de exemplo,
- *          sem planilha; na página do professor a senha de demonstração é "demo").
+ * SUPABASE_URL e SUPABASE_ANON_KEY: Supabase > Project Settings > API
+ *   (use a chave "anon" / "publishable"; NUNCA a "service_role" / "secret").
+ *   Deixe os dois vazios ('') para usar o MODO DEMONSTRAÇÃO (dados só no navegador).
+ *
+ * DOMINIO_LOGIN: o aluno entra só com "usuário" (ex.: joao.silva). Por baixo, o
+ *   Supabase precisa de um e-mail, então o app usa  usuario@DOMINIO_LOGIN.
+ *   Pode deixar como está. Se trocar depois, os alunos já criados param de entrar.
  */
 window.CONFIG = {
-  API_URL: '',
-  NOME_ACADEMIA: 'Treinos Franca'
+  SUPABASE_URL: '',
+  SUPABASE_ANON_KEY: '',
+  DOMINIO_LOGIN: 'alunos.treinosfranca.app',
+
+  NOME_ACADEMIA: 'Treinos Franca',
+  NOME_PROFESSOR: 'Professor',
+  WHATSAPP_PROFESSOR: ''   // opcional, só números com DDI e DDD: 5516999999999
 };

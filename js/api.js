@@ -1,0 +1,753 @@
+/*
+ * Camada de dados. Duas implementações com a MESMA interface:
+ *   - Supabase (quando js/config.js tem SUPABASE_URL e SUPABASE_ANON_KEY)
+ *   - Demonstração (dados só no navegador, para testar sem configurar nada)
+ * As telas (app.js, admin.js, aluno.js) só conversam com window.API.
+ */
+(function () {
+  'use strict';
+
+  var CFG = window.CONFIG || {};
+  var URL_SB = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  var CHAVE_SB = String(CFG.SUPABASE_ANON_KEY || '').trim();
+  var DOMINIO = String(CFG.DOMINIO_LOGIN || 'alunos.treinosfranca.app').trim().toLowerCase();
+  var MODO_DEMO = !(URL_SB && CHAVE_SB);
+
+  var CAMPOS_EX = ['exercicio', 'series', 'repeticoes', 'carga', 'descanso', 'metodo', 'observacao', 'video_url'];
+  var CAMPOS_AV = ['data', 'peso', 'altura', 'gordura', 'cintura', 'quadril', 'peito', 'braco', 'coxa', 'observacoes'];
+
+  function emailDoUsuario(u) {
+    u = String(u || '').trim().toLowerCase();
+    return u.indexOf('@') >= 0 ? u : u + '@' + DOMINIO;
+  }
+  function agoraISO() { return new Date().toISOString(); }
+  function uuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+    });
+  }
+  function ordenarExercicios(t) {
+    t.exercicios = (t.exercicios || t.treino_exercicios || []).slice().sort(function (a, b) { return a.ordem - b.ordem; });
+    delete t.treino_exercicios;
+    return t;
+  }
+  function numOuNulo(v) {
+    if (v === '' || v === null || v === undefined) return null;
+    var n = Number(String(v).replace(',', '.'));
+    return isFinite(n) ? n : null;
+  }
+  function limparAvaliacao(a) {
+    var o = {};
+    CAMPOS_AV.forEach(function (c) {
+      if (c === 'data') o.data = a.data || new Date().toISOString().slice(0, 10);
+      else if (c === 'observacoes') o.observacoes = String(a.observacoes || '');
+      else o[c] = numOuNulo(a[c]);
+    });
+    return o;
+  }
+
+  /* ================================================================
+   * Supabase
+   * ================================================================ */
+  function criarApiSupabase() {
+    var sb = null;
+    var perfil = null;
+    var ouvintes = [];
+    var canal = null;
+
+    function ok(res) {
+      if (res.error) {
+        var m = res.error.message || String(res.error);
+        if (/Invalid login credentials/i.test(m)) m = 'Usuário ou senha incorretos.';
+        else if (/JWT expired|invalid JWT/i.test(m)) m = 'Sua sessão expirou. Entre novamente.';
+        else if (/Failed to fetch|NetworkError/i.test(m)) m = 'Sem conexão com o servidor. Verifique sua internet.';
+        throw new Error(m);
+      }
+      return res.data;
+    }
+
+    function carregarBiblioteca() {
+      return new Promise(function (resolve, reject) {
+        if (window.supabase && window.supabase.createClient) return resolve();
+        var s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+        s.onload = function () { resolve(); };
+        s.onerror = function () { reject(new Error('Não foi possível carregar a biblioteca do Supabase. Verifique sua internet.')); };
+        document.head.appendChild(s);
+      });
+    }
+
+    function carregarPerfil(uid) {
+      return sb.from('perfis').select('*').eq('id', uid).maybeSingle().then(ok).then(function (p) {
+        if (!p) throw new Error('Seu login existe, mas não tem perfil. Rode o arquivo supabase/schema.sql no Supabase.');
+        perfil = p;
+        conectarTempoReal();
+        return p;
+      });
+    }
+
+    function emitir(ev) { ouvintes.forEach(function (fn) { try { fn(ev); } catch (e) { console.error(e); } }); }
+
+    function conectarTempoReal() {
+      if (canal) sb.removeChannel(canal);
+      canal = sb.channel('app-' + perfil.id);
+      ['mensagens', 'sessoes'].forEach(function (tabela) {
+        canal.on('postgres_changes', { event: '*', schema: 'public', table: tabela }, function (p) {
+          emitir({ tabela: tabela, evento: p.eventType, novo: p.new, antigo: p.old });
+        });
+      });
+      canal.on('postgres_changes', { event: '*', schema: 'public', table: 'notificacoes', filter: 'destinatario_id=eq.' + perfil.id }, function (p) {
+        emitir({ tabela: 'notificacoes', evento: p.eventType, novo: p.new, antigo: p.old });
+      });
+      canal.subscribe();
+    }
+
+    var api = {
+      demo: false,
+
+      iniciar: function () {
+        return carregarBiblioteca().then(function () {
+          sb = window.supabase.createClient(URL_SB, CHAVE_SB, {
+            auth: { persistSession: true, autoRefreshToken: true, storageKey: 'tf-auth' }
+          });
+          sb.auth.onAuthStateChange(function (evento) {
+            if (evento === 'SIGNED_OUT') { perfil = null; emitir({ tabela: 'auth', evento: 'SAIU' }); }
+          });
+          return sb.auth.getSession();
+        }).then(function (r) {
+          var s = r.data && r.data.session;
+          return s ? carregarPerfil(s.user.id) : null;
+        });
+      },
+      perfil: function () { return perfil; },
+
+      entrar: function (usuario, senha) {
+        return sb.auth.signInWithPassword({ email: emailDoUsuario(usuario), password: senha })
+          .then(ok).then(function (d) { return carregarPerfil(d.user.id); });
+      },
+      sair: function () {
+        if (canal) { sb.removeChannel(canal); canal = null; }
+        perfil = null;
+        return sb.auth.signOut();
+      },
+      trocarMinhaSenha: function (nova) {
+        return sb.auth.updateUser({ password: nova }).then(ok);
+      },
+      assinar: function (fn) {
+        ouvintes.push(fn);
+        return function () { ouvintes = ouvintes.filter(function (f) { return f !== fn; }); };
+      },
+
+      /* ---- Alunos ---- */
+      listarAlunos: function () {
+        return sb.from('perfis').select('*').eq('papel', 'aluno').order('nome').then(ok);
+      },
+      obterPerfil: function (id) {
+        return sb.from('perfis').select('*').eq('id', id).maybeSingle().then(ok);
+      },
+      criarAluno: function (d) {
+        return sb.rpc('admin_criar_aluno', {
+          p_usuario: d.usuario, p_senha: d.senha, p_email: emailDoUsuario(d.usuario), p_nome: d.nome,
+          p_telefone: d.telefone || '', p_objetivo: d.objetivo || '', p_observacoes: d.observacoes || '',
+          p_nascimento: d.nascimento || null
+        }).then(ok);
+      },
+      atualizarAluno: function (id, d) {
+        var campos = {};
+        ['nome', 'telefone', 'objetivo', 'observacoes', 'ativo'].forEach(function (c) { if (c in d) campos[c] = d[c]; });
+        if ('nascimento' in d) campos.nascimento = d.nascimento || null;
+        var p = sb.from('perfis').update(campos).eq('id', id).then(ok);
+        if (d.usuario) {
+          p = p.then(function () {
+            return sb.rpc('admin_alterar_usuario', { p_aluno: id, p_usuario: d.usuario, p_email: emailDoUsuario(d.usuario) }).then(ok);
+          });
+        }
+        return p;
+      },
+      redefinirSenha: function (id, senha) {
+        return sb.rpc('admin_redefinir_senha', { p_aluno: id, p_senha: senha }).then(ok);
+      },
+      excluirAluno: function (id) {
+        return sb.rpc('admin_excluir_aluno', { p_aluno: id }).then(ok);
+      },
+
+      /* ---- Treinos ---- */
+      listarTreinos: function (alunoId) {
+        return sb.from('treinos').select('*, treino_exercicios(*)').eq('aluno_id', alunoId)
+          .order('ordem').order('criado_em').then(ok).then(function (l) { return l.map(ordenarExercicios); });
+      },
+      obterTreino: function (id) {
+        return sb.from('treinos').select('*, treino_exercicios(*)').eq('id', id).maybeSingle().then(ok)
+          .then(function (t) { return t ? ordenarExercicios(t) : null; });
+      },
+      salvarTreino: function (t) {
+        var p = {
+          id: t.id || null, aluno_id: t.aluno_id, nome: t.nome, descricao: t.descricao || '',
+          ordem: t.ordem || 0, ativo: t.ativo !== false,
+          exercicios: (t.exercicios || []).map(function (e) {
+            var o = {}; CAMPOS_EX.forEach(function (c) { o[c] = String(e[c] || ''); }); return o;
+          })
+        };
+        return sb.rpc('salvar_treino', { p: p }).then(ok);
+      },
+      excluirTreino: function (id) {
+        return sb.from('treinos').delete().eq('id', id).then(ok);
+      },
+      reordenarTreinos: function (ids) {
+        return Promise.all(ids.map(function (id, i) {
+          return sb.from('treinos').update({ ordem: i + 1 }).eq('id', id).then(ok);
+        }));
+      },
+
+      /* ---- Biblioteca ---- */
+      listarBiblioteca: function () {
+        return sb.from('biblioteca').select('*').order('grupo').order('nome').then(ok);
+      },
+      salvarBiblioteca: function (item) {
+        var d = { nome: item.nome, grupo: item.grupo || '', video_url: item.video_url || '', instrucoes: item.instrucoes || '' };
+        return (item.id ? sb.from('biblioteca').update(d).eq('id', item.id) : sb.from('biblioteca').insert(d)).then(ok);
+      },
+      excluirBiblioteca: function (id) {
+        return sb.from('biblioteca').delete().eq('id', id).then(ok);
+      },
+
+      /* ---- Sessões ---- */
+      iniciarSessao: function (treino) {
+        return sb.from('sessoes').insert({
+          aluno_id: perfil.id, treino_id: treino.id, treino_nome: treino.nome, status: 'em_andamento'
+        }).select().single().then(ok);
+      },
+      obterSessao: function (id) {
+        return sb.from('sessoes').select('*').eq('id', id).maybeSingle().then(ok);
+      },
+      salvarProgresso: function (id, progresso) {
+        return sb.from('sessoes').update({ progresso: progresso }).eq('id', id).then(ok);
+      },
+      finalizarSessao: function (id, d) {
+        var campos = { status: d.status || 'concluido', concluido_em: agoraISO() };
+        if (d.esforco) campos.esforco = d.esforco;
+        if (d.comentario) campos.comentario = d.comentario;
+        if (d.progresso) campos.progresso = d.progresso;
+        return sb.from('sessoes').update(campos).eq('id', id).then(ok);
+      },
+      listarSessoes: function (f) {
+        f = f || {};
+        var q = sb.from('sessoes').select('*').order('iniciado_em', { ascending: false }).limit(f.limite || 300);
+        if (f.alunoId) q = q.eq('aluno_id', f.alunoId);
+        if (f.desde) q = q.gte('iniciado_em', f.desde);
+        if (f.status) q = q.eq('status', f.status);
+        return q.then(ok);
+      },
+
+      /* ---- Mensagens ---- */
+      listarMensagens: function (alunoId) {
+        return sb.from('mensagens').select('*').eq('aluno_id', alunoId).order('criado_em').limit(500).then(ok);
+      },
+      enviarMensagem: function (alunoId, texto) {
+        return sb.from('mensagens').insert({ aluno_id: alunoId, remetente_id: perfil.id, texto: texto }).select().single().then(ok);
+      },
+      marcarLidas: function (alunoId) {
+        return sb.rpc('marcar_mensagens_lidas', { p_aluno: alunoId }).then(ok);
+      },
+      resumoConversas: function () {
+        return sb.from('mensagens').select('*').order('criado_em', { ascending: false }).limit(1000).then(ok);
+      },
+
+      /* ---- Avaliações ---- */
+      listarAvaliacoes: function (alunoId) {
+        return sb.from('avaliacoes').select('*').eq('aluno_id', alunoId).order('data', { ascending: false }).then(ok);
+      },
+      salvarAvaliacao: function (a) {
+        var d = limparAvaliacao(a);
+        if (a.id) return sb.from('avaliacoes').update(d).eq('id', a.id).then(ok);
+        d.aluno_id = a.aluno_id;
+        return sb.from('avaliacoes').insert(d).then(ok);
+      },
+      excluirAvaliacao: function (id) {
+        return sb.from('avaliacoes').delete().eq('id', id).then(ok);
+      },
+
+      /* ---- Notificações ---- */
+      listarNotificacoes: function (limite) {
+        return sb.from('notificacoes').select('*').eq('destinatario_id', perfil.id)
+          .order('criado_em', { ascending: false }).limit(limite || 100).then(ok);
+      },
+      marcarNotificacoesLidas: function (ids) {
+        var q = sb.from('notificacoes').update({ lida: true }).eq('destinatario_id', perfil.id).eq('lida', false);
+        if (ids) q = q.in('id', ids);
+        return q.then(ok);
+      },
+      limparNotificacoes: function () {
+        return sb.from('notificacoes').delete().eq('destinatario_id', perfil.id).eq('lida', true).then(ok);
+      },
+
+      /* ---- Configurações (Telegram) ---- */
+      obterConfig: function () {
+        return sb.from('configuracoes').select('*').then(ok).then(function (l) {
+          var o = {}; l.forEach(function (r) { o[r.chave] = r.valor; }); return o;
+        });
+      },
+      salvarConfig: function (o) {
+        var linhas = Object.keys(o).map(function (k) { return { chave: k, valor: String(o[k] || '') }; });
+        return sb.from('configuracoes').upsert(linhas).then(ok);
+      }
+    };
+    return api;
+  }
+
+  /* ================================================================
+   * Demonstração (localStorage) — imita o banco, gatilhos e tempo real
+   * ================================================================ */
+  function criarApiDemo() {
+    var CHAVE_DB = 'tf_demo_db_v2';
+    var CHAVE_SESSAO = 'tf_demo_login';
+    var perfil = null;
+    var ouvintes = [];
+    var foto = {};
+
+    function diasAtras(d, h) {
+      var x = new Date(); x.setDate(x.getDate() - d); x.setHours(h || 18, 10, 0, 0); return x.toISOString();
+    }
+    function semente() {
+      var admin = 'a0000000-0000-4000-8000-000000000001';
+      var joao = 'a0000000-0000-4000-8000-000000000002';
+      var maria = 'a0000000-0000-4000-8000-000000000003';
+      var carlos = 'a0000000-0000-4000-8000-000000000004';
+      var tA = uuid(), tB = uuid(), tC = uuid(), tM = uuid();
+      function ex(tid, ordem, nome, s, r, c, d, extra) {
+        return Object.assign({ id: uuid(), treino_id: tid, ordem: ordem, exercicio: nome, series: s, repeticoes: r,
+          carga: c, descanso: d, metodo: '', observacao: '', video_url: '' }, extra || {});
+      }
+      var db = {
+        senhas: {}, perfis: [
+          { id: admin, nome: 'Professor Demo', usuario: 'admin', email: 'admin@demo', papel: 'admin', telefone: '', nascimento: null, objetivo: '', observacoes: '', ativo: true, criado_em: diasAtras(90) },
+          { id: joao, nome: 'João Silva', usuario: 'joao', email: emailDoUsuario('joao'), papel: 'aluno', telefone: '(16) 99999-0001', nascimento: '1995-04-12', objetivo: 'Hipertrofia', observacoes: 'Dor leve no ombro direito: evitar desenvolvimento atrás da nuca.', ativo: true, criado_em: diasAtras(60) },
+          { id: maria, nome: 'Maria Souza', usuario: 'maria', email: emailDoUsuario('maria'), papel: 'aluno', telefone: '(16) 99999-0002', nascimento: '1990-09-30', objetivo: 'Emagrecimento', observacoes: '', ativo: true, criado_em: diasAtras(40) },
+          { id: carlos, nome: 'Carlos Lima', usuario: 'carlos', email: emailDoUsuario('carlos'), papel: 'aluno', telefone: '', nascimento: null, objetivo: 'Condicionamento', observacoes: '', ativo: true, criado_em: diasAtras(30) }
+        ],
+        treinos: [
+          { id: tA, aluno_id: joao, nome: 'A - Peito e Tríceps', descricao: 'Aquecer 10 min na esteira antes.', ordem: 1, ativo: true, criado_em: diasAtras(50), atualizado_em: diasAtras(10) },
+          { id: tB, aluno_id: joao, nome: 'B - Costas e Bíceps', descricao: '', ordem: 2, ativo: true, criado_em: diasAtras(50), atualizado_em: diasAtras(10) },
+          { id: tC, aluno_id: joao, nome: 'C - Pernas', descricao: 'Alongar posterior ao final.', ordem: 3, ativo: true, criado_em: diasAtras(50), atualizado_em: diasAtras(10) },
+          { id: tM, aluno_id: maria, nome: 'Full body', descricao: 'Circuito, pouco descanso.', ordem: 1, ativo: true, criado_em: diasAtras(30), atualizado_em: diasAtras(30) }
+        ],
+        treino_exercicios: [
+          ex(tA, 1, 'Supino reto com barra', '4', '10-12', '20 kg cada lado', '60s', { video_url: 'https://www.youtube.com/results?search_query=supino+reto+execu%C3%A7%C3%A3o' }),
+          ex(tA, 2, 'Supino inclinado com halteres', '3', '12', '16 kg', '60s'),
+          ex(tA, 3, 'Crucifixo na máquina', '3', '15', '35 kg', '45s', { observacao: 'Segurar 1s no final do movimento' }),
+          ex(tA, 4, 'Tríceps corda', '4', '12', '25 kg', '45s', { metodo: 'Drop-set na última série' }),
+          ex(tA, 5, 'Tríceps francês', '3', '12', '10 kg', '45s'),
+          ex(tB, 1, 'Puxada frontal', '4', '10', '45 kg', '60s'),
+          ex(tB, 2, 'Remada baixa', '4', '10', '40 kg', '60s'),
+          ex(tB, 3, 'Rosca direta', '3', '12', '12 kg', '45s'),
+          ex(tB, 4, 'Rosca martelo', '3', '12', '10 kg', '45s'),
+          ex(tC, 1, 'Agachamento livre', '4', '8-10', '40 kg', '90s'),
+          ex(tC, 2, 'Leg press 45°', '4', '12', '120 kg', '60s'),
+          ex(tC, 3, 'Cadeira extensora', '3', '15', '35 kg', '45s'),
+          ex(tC, 4, 'Panturrilha em pé', '4', '20', '', '30s'),
+          ex(tM, 1, 'Agachamento com halter', '3', '15', '10 kg', '30s'),
+          ex(tM, 2, 'Remada curvada', '3', '15', '8 kg', '30s'),
+          ex(tM, 3, 'Prancha', '3', '40s', '', '30s')
+        ],
+        biblioteca: [
+          ['Supino reto com barra', 'Peito'], ['Supino inclinado com halteres', 'Peito'], ['Crucifixo na máquina', 'Peito'],
+          ['Puxada frontal', 'Costas'], ['Remada baixa', 'Costas'], ['Remada curvada', 'Costas'],
+          ['Agachamento livre', 'Pernas'], ['Leg press 45°', 'Pernas'], ['Cadeira extensora', 'Pernas'], ['Mesa flexora', 'Pernas'],
+          ['Panturrilha em pé', 'Pernas'], ['Desenvolvimento com halteres', 'Ombros'], ['Elevação lateral', 'Ombros'],
+          ['Rosca direta', 'Bíceps'], ['Rosca martelo', 'Bíceps'], ['Tríceps corda', 'Tríceps'], ['Tríceps francês', 'Tríceps'],
+          ['Prancha', 'Abdômen'], ['Abdominal supra', 'Abdômen']
+        ].map(function (p) { return { id: uuid(), nome: p[0], grupo: p[1], video_url: '', instrucoes: '', criado_em: agoraISO() }; }),
+        sessoes: [], mensagens: [], avaliacoes: [], notificacoes: [], configuracoes: {}
+      };
+      db.senhas[admin] = 'demo'; db.senhas[joao] = 'demo'; db.senhas[maria] = 'demo'; db.senhas[carlos] = 'demo';
+      // Histórico de exemplo
+      [[1, tA], [3, tB], [5, tC], [8, tA], [10, tB]].forEach(function (p) {
+        var t = db.treinos.filter(function (x) { return x.id === p[1]; })[0];
+        var ini = diasAtras(p[0], 18), fim = new Date(new Date(ini).getTime() + 52 * 60000).toISOString();
+        db.sessoes.push({ id: uuid(), aluno_id: joao, treino_id: t.id, treino_nome: t.nome, status: 'concluido', iniciado_em: ini, concluido_em: fim, progresso: {}, esforco: 7 + (p[0] % 3), comentario: '' });
+      });
+      [[2, tM], [9, tM]].forEach(function (p) {
+        var ini = diasAtras(p[0], 7), fim = new Date(new Date(ini).getTime() + 38 * 60000).toISOString();
+        db.sessoes.push({ id: uuid(), aluno_id: maria, treino_id: tM, treino_nome: 'Full body', status: 'concluido', iniciado_em: ini, concluido_em: fim, progresso: {}, esforco: 6, comentario: 'Cansei bastante na prancha' });
+      });
+      db.mensagens.push(
+        { id: uuid(), aluno_id: joao, remetente_id: admin, texto: 'Fala João! Montei seu treino novo, qualquer dúvida me chama aqui.', criado_em: diasAtras(2, 9), lida_em: diasAtras(2, 10) },
+        { id: uuid(), aluno_id: joao, remetente_id: joao, texto: 'Valeu professor! Posso aumentar a carga do supino?', criado_em: diasAtras(1, 20), lida_em: null }
+      );
+      db.avaliacoes.push(
+        { id: uuid(), aluno_id: joao, data: diasAtras(55).slice(0, 10), peso: 82.4, altura: 1.78, gordura: 21.5, cintura: 90, quadril: 100, peito: 101, braco: 35, coxa: 58, observacoes: 'Avaliação inicial', criado_em: diasAtras(55) },
+        { id: uuid(), aluno_id: joao, data: diasAtras(10).slice(0, 10), peso: 80.1, altura: 1.78, gordura: 19.2, cintura: 87, quadril: 99, peito: 102, braco: 36, coxa: 59, observacoes: '', criado_em: diasAtras(10) }
+      );
+      return db;
+    }
+
+    function ler() {
+      var db = null;
+      try { db = JSON.parse(localStorage.getItem(CHAVE_DB) || 'null'); } catch (e) { db = null; }
+      if (!db || !db.perfis) { db = semente(); gravar(db, true); }
+      return db;
+    }
+    function gravar(db, silencioso) {
+      try { localStorage.setItem(CHAVE_DB, JSON.stringify(db)); } catch (e) { /* cheio / privado */ }
+      if (!silencioso) detectarMudancas(db);
+    }
+    function emitir(ev) { ouvintes.forEach(function (fn) { try { fn(ev); } catch (e) { console.error(e); } }); }
+    function visivel(tabela, r) {
+      if (!perfil) return false;
+      if (perfil.papel === 'admin') return tabela !== 'notificacoes' || r.destinatario_id === perfil.id;
+      if (tabela === 'notificacoes') return r.destinatario_id === perfil.id;
+      return r.aluno_id === perfil.id;
+    }
+    // Compara com a última "foto" e emite eventos como o tempo real do Supabase faria.
+    function detectarMudancas(db) {
+      ['mensagens', 'sessoes', 'notificacoes'].forEach(function (t) {
+        var antes = foto[t] || {}, agora = {};
+        db[t].forEach(function (r) {
+          var s = JSON.stringify(r); agora[r.id] = s;
+          if (!antes[r.id]) { if (foto[t] && visivel(t, r)) emitir({ tabela: t, evento: 'INSERT', novo: r }); }
+          else if (antes[r.id] !== s && visivel(t, r)) emitir({ tabela: t, evento: 'UPDATE', novo: r });
+        });
+        Object.keys(antes).forEach(function (id) {
+          if (!agora[id]) emitir({ tabela: t, evento: 'DELETE', antigo: { id: id } });
+        });
+        foto[t] = agora;
+      });
+    }
+    window.addEventListener('storage', function (e) { if (e.key === CHAVE_DB) detectarMudancas(ler()); });
+
+    function atraso(v) { return new Promise(function (r) { setTimeout(function () { r(v); }, 120); }); }
+    function falha(msg) { return Promise.reject(new Error(msg)); }
+    function copia(v) { return JSON.parse(JSON.stringify(v)); }
+    function exigirAdmin() { if (!perfil || perfil.papel !== 'admin') throw new Error('Apenas o administrador.'); }
+    function perfilPorId(db, id) { return db.perfis.filter(function (p) { return p.id === id; })[0]; }
+    function notificarAdmins(db, tipo, titulo, corpo, alunoId) {
+      db.perfis.forEach(function (p) {
+        if (p.papel === 'admin' && p.ativo) db.notificacoes.push({ id: uuid(), destinatario_id: p.id, tipo: tipo, titulo: titulo, corpo: corpo, aluno_id: alunoId, lida: false, criado_em: agoraISO() });
+      });
+    }
+    function notificarAluno(db, alunoId, tipo, titulo, corpo) {
+      db.notificacoes.push({ id: uuid(), destinatario_id: alunoId, tipo: tipo, titulo: titulo, corpo: corpo, aluno_id: alunoId, lida: false, criado_em: agoraISO() });
+    }
+    function hhmm(iso) {
+      var d = new Date(iso);
+      return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
+    function treinoCompleto(db, t) {
+      var c = copia(t);
+      c.exercicios = db.treino_exercicios.filter(function (e) { return e.treino_id === t.id; })
+        .sort(function (a, b) { return a.ordem - b.ordem; }).map(copia);
+      return c;
+    }
+    function podeVerAluno(alunoId) { return perfil && (perfil.papel === 'admin' || perfil.id === alunoId); }
+
+    // "envolve" executa a função com o banco e grava se ela mudou algo
+    function exec(fn, mudou) {
+      try {
+        var db = ler();
+        var r = fn(db);
+        if (mudou) gravar(db);
+        return atraso(r === undefined ? null : copia(r));
+      } catch (e) { return Promise.reject(e); }
+    }
+
+    var api = {
+      demo: true,
+      iniciar: function () {
+        var id = null;
+        try { id = sessionStorage.getItem(CHAVE_SESSAO); } catch (e) { /* ignora */ }
+        var db = ler();
+        detectarMudancas(db);
+        var p = id && perfilPorId(db, id);
+        perfil = p ? copia(p) : null;
+        return atraso(perfil);
+      },
+      perfil: function () { return perfil; },
+      entrar: function (usuario, senha) {
+        var db = ler();
+        var u = String(usuario || '').trim().toLowerCase();
+        var p = db.perfis.filter(function (x) { return x.usuario === u || x.email === u || x.email === emailDoUsuario(u); })[0];
+        if (!p || db.senhas[p.id] !== senha) return atraso().then(function () { return falha('Usuário ou senha incorretos.'); });
+        perfil = copia(p);
+        try { sessionStorage.setItem(CHAVE_SESSAO, p.id); } catch (e) { /* ignora */ }
+        return atraso(perfil);
+      },
+      sair: function () {
+        perfil = null;
+        try { sessionStorage.removeItem(CHAVE_SESSAO); } catch (e) { /* ignora */ }
+        return atraso();
+      },
+      trocarMinhaSenha: function (nova) {
+        return exec(function (db) { db.senhas[perfil.id] = nova; }, true);
+      },
+      assinar: function (fn) {
+        ouvintes.push(fn);
+        return function () { ouvintes = ouvintes.filter(function (f) { return f !== fn; }); };
+      },
+      resetarDemo: function () { localStorage.removeItem(CHAVE_DB); },
+
+      listarAlunos: function () {
+        return exec(function (db) {
+          exigirAdmin();
+          return db.perfis.filter(function (p) { return p.papel === 'aluno'; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+        });
+      },
+      obterPerfil: function (id) {
+        return exec(function (db) { if (!podeVerAluno(id)) return null; return perfilPorId(db, id) || null; });
+      },
+      criarAluno: function (d) {
+        return exec(function (db) {
+          exigirAdmin();
+          var u = String(d.usuario || '').trim().toLowerCase();
+          if (!/^[a-z0-9._-]{3,40}$/.test(u)) throw new Error('Usuário inválido: use de 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado.');
+          if (String(d.senha || '').length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+          if (!String(d.nome || '').trim()) throw new Error('Informe o nome do aluno.');
+          if (db.perfis.some(function (p) { return p.usuario === u; })) throw new Error('Já existe um aluno com o usuário "' + u + '".');
+          var id = uuid();
+          db.perfis.push({ id: id, nome: d.nome.trim(), usuario: u, email: emailDoUsuario(u), papel: 'aluno', telefone: d.telefone || '',
+            nascimento: d.nascimento || null, objetivo: d.objetivo || '', observacoes: d.observacoes || '', ativo: true, criado_em: agoraISO() });
+          db.senhas[id] = d.senha;
+          return id;
+        }, true);
+      },
+      atualizarAluno: function (id, d) {
+        return exec(function (db) {
+          exigirAdmin();
+          var p = perfilPorId(db, id);
+          if (!p) throw new Error('Aluno não encontrado.');
+          ['nome', 'telefone', 'objetivo', 'observacoes', 'ativo', 'nascimento'].forEach(function (c) { if (c in d) p[c] = d[c]; });
+          if (d.usuario) {
+            var u = String(d.usuario).trim().toLowerCase();
+            if (!/^[a-z0-9._-]{3,40}$/.test(u)) throw new Error('Usuário inválido.');
+            if (db.perfis.some(function (x) { return x.usuario === u && x.id !== id; })) throw new Error('Já existe um aluno com o usuário "' + u + '".');
+            p.usuario = u; p.email = emailDoUsuario(u);
+          }
+        }, true);
+      },
+      redefinirSenha: function (id, senha) {
+        return exec(function (db) {
+          exigirAdmin();
+          if (String(senha || '').length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+          db.senhas[id] = senha;
+        }, true);
+      },
+      excluirAluno: function (id) {
+        return exec(function (db) {
+          exigirAdmin();
+          var treinos = db.treinos.filter(function (t) { return t.aluno_id === id; }).map(function (t) { return t.id; });
+          db.perfis = db.perfis.filter(function (p) { return p.id !== id; });
+          db.treinos = db.treinos.filter(function (t) { return t.aluno_id !== id; });
+          db.treino_exercicios = db.treino_exercicios.filter(function (e) { return treinos.indexOf(e.treino_id) < 0; });
+          ['sessoes', 'mensagens', 'avaliacoes'].forEach(function (t) { db[t] = db[t].filter(function (r) { return r.aluno_id !== id; }); });
+          db.notificacoes = db.notificacoes.filter(function (n) { return n.aluno_id !== id && n.destinatario_id !== id; });
+          delete db.senhas[id];
+        }, true);
+      },
+
+      listarTreinos: function (alunoId) {
+        return exec(function (db) {
+          if (!podeVerAluno(alunoId)) return [];
+          var aluno = perfilPorId(db, alunoId);
+          return db.treinos.filter(function (t) {
+            return t.aluno_id === alunoId && (perfil.papel === 'admin' || (t.ativo && aluno && aluno.ativo));
+          }).sort(function (a, b) { return a.ordem - b.ordem || a.criado_em.localeCompare(b.criado_em); })
+            .map(function (t) { return treinoCompleto(db, t); });
+        });
+      },
+      obterTreino: function (id) {
+        return exec(function (db) {
+          var t = db.treinos.filter(function (x) { return x.id === id; })[0];
+          if (!t || !podeVerAluno(t.aluno_id) || (perfil.papel !== 'admin' && !t.ativo)) return null;
+          return treinoCompleto(db, t);
+        });
+      },
+      salvarTreino: function (t) {
+        return exec(function (db) {
+          exigirAdmin();
+          if (!String(t.nome || '').trim()) throw new Error('Informe o nome do treino.');
+          var reg = t.id && db.treinos.filter(function (x) { return x.id === t.id; })[0];
+          var novo = !reg;
+          if (!reg) {
+            reg = { id: uuid(), aluno_id: t.aluno_id, criado_em: agoraISO() };
+            db.treinos.push(reg);
+          }
+          reg.nome = t.nome.trim(); reg.descricao = t.descricao || ''; reg.ordem = t.ordem || 0;
+          reg.ativo = t.ativo !== false; reg.atualizado_em = agoraISO();
+          db.treino_exercicios = db.treino_exercicios.filter(function (e) { return e.treino_id !== reg.id; });
+          var i = 0;
+          (t.exercicios || []).forEach(function (e) {
+            if (!String(e.exercicio || '').trim()) return;
+            var o = { id: uuid(), treino_id: reg.id, ordem: ++i };
+            CAMPOS_EX.forEach(function (c) { o[c] = String(e[c] || '').trim(); });
+            db.treino_exercicios.push(o);
+          });
+          if (reg.ativo) notificarAluno(db, reg.aluno_id, 'treino_atualizado', novo ? 'Novo treino disponível' : 'Seu treino foi atualizado', reg.nome);
+          return reg.id;
+        }, true);
+      },
+      excluirTreino: function (id) {
+        return exec(function (db) {
+          exigirAdmin();
+          db.treinos = db.treinos.filter(function (t) { return t.id !== id; });
+          db.treino_exercicios = db.treino_exercicios.filter(function (e) { return e.treino_id !== id; });
+          db.sessoes.forEach(function (s) { if (s.treino_id === id) s.treino_id = null; });
+        }, true);
+      },
+      reordenarTreinos: function (ids) {
+        return exec(function (db) {
+          exigirAdmin();
+          ids.forEach(function (id, i) { db.treinos.forEach(function (t) { if (t.id === id) t.ordem = i + 1; }); });
+        }, true);
+      },
+
+      listarBiblioteca: function () {
+        return exec(function (db) {
+          exigirAdmin();
+          return db.biblioteca.slice().sort(function (a, b) { return a.grupo.localeCompare(b.grupo) || a.nome.localeCompare(b.nome); });
+        });
+      },
+      salvarBiblioteca: function (item) {
+        return exec(function (db) {
+          exigirAdmin();
+          if (!String(item.nome || '').trim()) throw new Error('Informe o nome do exercício.');
+          var reg = item.id && db.biblioteca.filter(function (x) { return x.id === item.id; })[0];
+          if (!reg) { reg = { id: uuid(), criado_em: agoraISO() }; db.biblioteca.push(reg); }
+          reg.nome = item.nome.trim(); reg.grupo = item.grupo || ''; reg.video_url = item.video_url || ''; reg.instrucoes = item.instrucoes || '';
+        }, true);
+      },
+      excluirBiblioteca: function (id) {
+        return exec(function (db) { exigirAdmin(); db.biblioteca = db.biblioteca.filter(function (x) { return x.id !== id; }); }, true);
+      },
+
+      iniciarSessao: function (treino) {
+        return exec(function (db) {
+          var s = { id: uuid(), aluno_id: perfil.id, treino_id: treino.id, treino_nome: treino.nome, status: 'em_andamento',
+            iniciado_em: agoraISO(), concluido_em: null, progresso: {}, esforco: null, comentario: '' };
+          db.sessoes.push(s);
+          notificarAdmins(db, 'treino_iniciado', perfil.nome + ' começou um treino', treino.nome + ' · ' + hhmm(s.iniciado_em), perfil.id);
+          return s;
+        }, true);
+      },
+      obterSessao: function (id) {
+        return exec(function (db) {
+          var s = db.sessoes.filter(function (x) { return x.id === id; })[0];
+          return s && podeVerAluno(s.aluno_id) ? s : null;
+        });
+      },
+      salvarProgresso: function (id, progresso) {
+        return exec(function (db) {
+          db.sessoes.forEach(function (s) { if (s.id === id && podeVerAluno(s.aluno_id)) s.progresso = progresso; });
+        }, true);
+      },
+      finalizarSessao: function (id, d) {
+        return exec(function (db) {
+          var s = db.sessoes.filter(function (x) { return x.id === id; })[0];
+          if (!s || !podeVerAluno(s.aluno_id)) throw new Error('Sessão não encontrada.');
+          var antes = s.status;
+          s.status = d.status || 'concluido'; s.concluido_em = agoraISO();
+          if (d.esforco) s.esforco = d.esforco;
+          if (d.comentario) s.comentario = d.comentario;
+          if (d.progresso) s.progresso = d.progresso;
+          if (s.status === 'concluido' && antes !== 'concluido') {
+            var min = Math.max(1, Math.round((new Date(s.concluido_em) - new Date(s.iniciado_em)) / 60000));
+            var nome = (perfilPorId(db, s.aluno_id) || {}).nome || 'Aluno';
+            notificarAdmins(db, 'treino_concluido', nome + ' concluiu o treino',
+              s.treino_nome + ' · ' + min + ' min' + (s.esforco ? ' · esforço ' + s.esforco + '/10' : '') + (s.comentario ? ' · "' + s.comentario.slice(0, 140) + '"' : ''), s.aluno_id);
+          }
+        }, true);
+      },
+      listarSessoes: function (f) {
+        f = f || {};
+        return exec(function (db) {
+          return db.sessoes.filter(function (s) {
+            if (perfil.papel !== 'admin' && s.aluno_id !== perfil.id) return false;
+            if (f.alunoId && s.aluno_id !== f.alunoId) return false;
+            if (f.desde && s.iniciado_em < f.desde) return false;
+            if (f.status && s.status !== f.status) return false;
+            return true;
+          }).sort(function (a, b) { return b.iniciado_em.localeCompare(a.iniciado_em); }).slice(0, f.limite || 300);
+        });
+      },
+
+      listarMensagens: function (alunoId) {
+        return exec(function (db) {
+          if (!podeVerAluno(alunoId)) return [];
+          return db.mensagens.filter(function (m) { return m.aluno_id === alunoId; }).sort(function (a, b) { return a.criado_em.localeCompare(b.criado_em); });
+        });
+      },
+      enviarMensagem: function (alunoId, texto) {
+        return exec(function (db) {
+          if (!podeVerAluno(alunoId)) throw new Error('Sem permissão.');
+          texto = String(texto || '').trim();
+          if (!texto) throw new Error('Mensagem vazia.');
+          var m = { id: uuid(), aluno_id: alunoId, remetente_id: perfil.id, texto: texto.slice(0, 4000), criado_em: agoraISO(), lida_em: null };
+          db.mensagens.push(m);
+          if (perfil.id === alunoId) notificarAdmins(db, 'mensagem', 'Mensagem de ' + perfil.nome, texto.slice(0, 200), alunoId);
+          else notificarAluno(db, alunoId, 'mensagem', 'Nova mensagem do professor', texto.slice(0, 200));
+          return m;
+        }, true);
+      },
+      marcarLidas: function (alunoId) {
+        return exec(function (db) {
+          db.mensagens.forEach(function (m) {
+            if (m.aluno_id === alunoId && !m.lida_em && m.remetente_id !== perfil.id && podeVerAluno(alunoId)) m.lida_em = agoraISO();
+          });
+        }, true);
+      },
+      resumoConversas: function () {
+        return exec(function (db) {
+          return db.mensagens.filter(function (m) { return podeVerAluno(m.aluno_id); })
+            .sort(function (a, b) { return b.criado_em.localeCompare(a.criado_em); });
+        });
+      },
+
+      listarAvaliacoes: function (alunoId) {
+        return exec(function (db) {
+          if (!podeVerAluno(alunoId)) return [];
+          return db.avaliacoes.filter(function (a) { return a.aluno_id === alunoId; }).sort(function (a, b) { return b.data.localeCompare(a.data); });
+        });
+      },
+      salvarAvaliacao: function (a) {
+        return exec(function (db) {
+          exigirAdmin();
+          var d = limparAvaliacao(a);
+          var reg = a.id && db.avaliacoes.filter(function (x) { return x.id === a.id; })[0];
+          if (!reg) { reg = { id: uuid(), aluno_id: a.aluno_id, criado_em: agoraISO() }; db.avaliacoes.push(reg); }
+          Object.assign(reg, d);
+        }, true);
+      },
+      excluirAvaliacao: function (id) {
+        return exec(function (db) { exigirAdmin(); db.avaliacoes = db.avaliacoes.filter(function (x) { return x.id !== id; }); }, true);
+      },
+
+      listarNotificacoes: function (limite) {
+        return exec(function (db) {
+          return db.notificacoes.filter(function (n) { return n.destinatario_id === perfil.id; })
+            .sort(function (a, b) { return b.criado_em.localeCompare(a.criado_em); }).slice(0, limite || 100);
+        });
+      },
+      marcarNotificacoesLidas: function (ids) {
+        return exec(function (db) {
+          db.notificacoes.forEach(function (n) {
+            if (n.destinatario_id === perfil.id && (!ids || ids.indexOf(n.id) >= 0)) n.lida = true;
+          });
+        }, true);
+      },
+      limparNotificacoes: function () {
+        return exec(function (db) {
+          db.notificacoes = db.notificacoes.filter(function (n) { return !(n.destinatario_id === perfil.id && n.lida); });
+        }, true);
+      },
+
+      obterConfig: function () { return exec(function (db) { exigirAdmin(); return db.configuracoes || {}; }); },
+      salvarConfig: function (o) {
+        return exec(function (db) { exigirAdmin(); db.configuracoes = Object.assign(db.configuracoes || {}, o); }, true);
+      }
+    };
+    return api;
+  }
+
+  window.API = MODO_DEMO ? criarApiDemo() : criarApiSupabase();
+  window.API.emailDoUsuario = emailDoUsuario;
+})();

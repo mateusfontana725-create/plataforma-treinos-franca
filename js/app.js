@@ -1,0 +1,590 @@
+/*
+ * Núcleo do app: utilidades de interface, rotas, login, menu e notificações.
+ * As telas ficam em admin.js (professor) e aluno.js (aluno).
+ */
+(function () {
+  'use strict';
+
+  var CFG = window.CONFIG || {};
+  var API = window.API;
+
+  /* ================================================================
+   * Utilidades
+   * ================================================================ */
+  var ICONES = {
+    casa: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+    alunos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.8 4.5 4.5"/>',
+    haltere: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12Z"/>',
+    sino: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/>',
+    livro: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+    usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+    sair: '<path d="M15 17l5-5-5-5"/><path d="M20 12H9"/><path d="M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/>',
+    mais: '<path d="M12 5v14M5 12h14"/>',
+    lixo: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
+    editar: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    cima: '<path d="m18 15-6-6-6 6"/>',
+    baixo: '<path d="m6 9 6 6 6-6"/>',
+    direita: '<path d="m9 18 6-6-6-6"/>',
+    esquerda: '<path d="m15 18-6-6 6-6"/>',
+    copiar: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    play: '<path d="M7 4v16l13-8Z"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/>',
+    grafico: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+    historico: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    busca: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    engrenagem: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+    chave: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M15 8l2 2"/>',
+    fogo: '<path d="M12 22c4 0 7-2.7 7-7 0-4-3-6.5-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8 0 4.3 3 7 7 7Z"/>',
+    whats: '<path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8c-1-.4-1.9-1.3-2.3-2.3l.8-1-1-2Z"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    regua: '<path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4Z"/><path d="m7.5 10.5 2 2M10.5 7.5l2 2M13.5 4.5l2 2M4.5 13.5l2 2"/>',
+    impressora: '<path d="M6 9V2h12v7"/><rect x="6" y="14" width="12" height="8"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>'
+  };
+  function ic(nome, cls) {
+    return '<svg class="svg ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONES[nome] || '') + '</svg>';
+  }
+  function esc(v) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function urlSegura(u) { u = String(u || '').trim(); return /^https?:\/\//i.test(u) ? u : ''; }
+  function $(sel, raiz) { return (raiz || document).querySelector(sel); }
+  function $$(sel, raiz) { return Array.prototype.slice.call((raiz || document).querySelectorAll(sel)); }
+  function iniciais(nome) {
+    var p = String(nome || '?').trim().split(/\s+/);
+    return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
+  }
+  function avatar(nome, cls) { return '<div class="avatar ' + (cls || '') + '">' + esc(iniciais(nome)) + '</div>'; }
+  function dois(n) { return ('0' + n).slice(-2); }
+  function dataBR(v) {
+    if (!v) return '';
+    var d = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + 'T12:00:00') : new Date(v);
+    return dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + d.getFullYear();
+  }
+  function horaBR(v) { var d = new Date(v); return dois(d.getHours()) + ':' + dois(d.getMinutes()); }
+  function dataHoraBR(v) { return v ? dataBR(v) + ' ' + horaBR(v) : ''; }
+  function chaveDia(v) { var d = new Date(v); return d.getFullYear() + '-' + dois(d.getMonth() + 1) + '-' + dois(d.getDate()); }
+  function inicioDoDia(d) { d = new Date(d || Date.now()); d.setHours(0, 0, 0, 0); return d; }
+  function inicioDaSemana(d) { d = inicioDoDia(d); var dia = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dia); return d; }
+  function diasEntre(a, b) { return Math.floor((inicioDoDia(b) - inicioDoDia(a)) / 86400000); }
+  function relativo(v) {
+    if (!v) return '';
+    var s = Math.round((Date.now() - new Date(v).getTime()) / 1000);
+    if (s < 60) return 'agora';
+    if (s < 3600) return 'há ' + Math.floor(s / 60) + ' min';
+    if (s < 86400) return 'há ' + Math.floor(s / 3600) + ' h';
+    var d = diasEntre(v, new Date());
+    if (d === 1) return 'ontem';
+    if (d < 30) return 'há ' + d + ' dias';
+    return dataBR(v);
+  }
+  function duracaoMin(ini, fim) {
+    if (!ini) return 0;
+    return Math.max(0, Math.round(((fim ? new Date(fim) : new Date()) - new Date(ini)) / 60000));
+  }
+  function duracaoTxt(min) { return min >= 60 ? Math.floor(min / 60) + 'h' + dois(min % 60) : min + ' min'; }
+  function letraTreino(nome, i) {
+    var m = String(nome || '').trim().match(/^([A-Za-z0-9])(\s*[-–:)|.]|\s|$)/);
+    return m ? m[1].toUpperCase() : String.fromCharCode(65 + (i % 26));
+  }
+  function whatsLink(tel, texto) {
+    var n = String(tel || '').replace(/\D/g, '');
+    if (!n) return '';
+    if (n.length <= 11) n = '55' + n;
+    return 'https://wa.me/' + n + (texto ? '?text=' + encodeURIComponent(texto) : '');
+  }
+  function urlBase() { return location.href.split('#')[0].split('?')[0]; }
+
+  /* ---------- Toast / modal ---------- */
+  function toast(msg, tipo, ms) {
+    var t = document.createElement('div');
+    t.className = 'toast ' + (tipo || '');
+    t.innerHTML = msg;
+    t.onclick = function () { t.remove(); };
+    $('#toasts').appendChild(t);
+    setTimeout(function () { t.remove(); }, ms || 3800);
+    return t;
+  }
+  function erro(e) { console.error(e); toast(esc((e && e.message) || e || 'Erro inesperado.'), 'erro', 6000); }
+
+  /**
+   * modal({ titulo, html, largo, botoes: [{ texto, classe, valor, acao(fundo) -> promise|false }] })
+   * Resolve com o "valor" do botão clicado (ou null ao fechar).
+   */
+  function modal(o) {
+    return new Promise(function (resolve) {
+      var fundo = document.createElement('div');
+      fundo.className = 'modal-fundo';
+      var botoes = o.botoes || [{ texto: 'Fechar', valor: null }];
+      fundo.innerHTML = '<div class="modal ' + (o.largo ? 'largo' : '') + '" role="dialog" aria-modal="true">' +
+        '<div class="modal-cab"><h2>' + esc(o.titulo || '') + '</h2>' +
+        '<button class="btn-icone" data-fechar type="button" aria-label="Fechar">' + ic('x') + '</button></div>' +
+        '<div class="modal-corpo">' + (o.html || '') + '</div>' +
+        '<div class="modal-rodape">' + botoes.map(function (b, i) {
+          return '<button type="button" class="btn ' + (b.classe || '') + '" data-i="' + i + '">' + b.texto + '</button>';
+        }).join('') + '</div><div class="modal-erro"></div></div>';
+      function fechar(v) { fundo.remove(); document.removeEventListener('keydown', tecla); resolve(v); }
+      function tecla(e) { if (e.key === 'Escape') fechar(null); }
+      document.addEventListener('keydown', tecla);
+      fundo.addEventListener('click', function (e) {
+        if (e.target === fundo || e.target.closest('[data-fechar]')) return fechar(null);
+        var b = e.target.closest('[data-i]');
+        if (!b) return;
+        var def = botoes[+b.dataset.i];
+        if (!def.acao) return fechar(def.valor === undefined ? true : def.valor);
+        var btns = $$('.modal-rodape .btn', fundo);
+        btns.forEach(function (x) { x.disabled = true; });
+        $('.modal-erro', fundo).innerHTML = '';
+        Promise.resolve().then(function () { return def.acao(fundo); }).then(function (r) {
+          if (r === false) { btns.forEach(function (x) { x.disabled = false; }); return; }
+          fechar(r === undefined || r === null ? true : r);
+        }).catch(function (e) {
+          btns.forEach(function (x) { x.disabled = false; });
+          $('.modal-erro', fundo).innerHTML = '<div class="msg msg-erro">' + esc(e.message || e) + '</div>';
+        });
+      });
+      // Enter no formulário aciona o último botão (o principal)
+      fundo.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var ult = $$('.modal-rodape .btn', fundo).pop();
+        if (ult && !ult.disabled) ult.click();
+      });
+      document.body.appendChild(fundo);
+      var foco = $('input, textarea, select', fundo);
+      if (foco && window.innerWidth > 700) foco.focus();
+      if (o.aoAbrir) o.aoAbrir(fundo);
+    });
+  }
+  function confirmar(titulo, texto, rotulo, perigo) {
+    return modal({
+      titulo: titulo, html: '<p class="sub">' + texto + '</p>',
+      botoes: [{ texto: 'Cancelar', valor: false }, { texto: rotulo || 'Confirmar', classe: perigo ? 'btn-perigo' : 'btn-primario', valor: true }]
+    });
+  }
+  function valoresForm(raiz) {
+    var o = {};
+    $$('[name]', raiz).forEach(function (el) {
+      o[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim();
+    });
+    return o;
+  }
+  function carregando(el) { el.innerHTML = '<div class="spinner"></div>'; }
+  function vazio(icone, texto) { return '<div class="vazio">' + ic(icone) + '<div>' + texto + '</div></div>'; }
+
+  /* ================================================================
+   * Rotas  (#/caminho/:param)
+   * ================================================================ */
+  var rotas = [];
+  var limpezas = [];
+  function rota(padrao, fn, papel) {
+    var nomes = [];
+    var re = new RegExp('^' + padrao.replace(/:(\w+)/g, function (_, n) { nomes.push(n); return '([^/]+)'; }) + '/?$');
+    rotas.push({ re: re, nomes: nomes, fn: fn, papel: papel });
+  }
+  function aoSair(fn) { limpezas.push(fn); }
+  function ir(caminho) { if (location.hash === '#' + caminho) navegar(); else location.hash = caminho; }
+
+  function navegar() {
+    var perfil = API.perfil();
+    if (!perfil) return telaLogin();
+    limpezas.splice(0).forEach(function (f) { try { f(); } catch (e) { /* ignora */ } });
+    var caminho = location.hash.replace(/^#/, '') || '/';
+    if (caminho === '/') { ir(perfil.papel === 'admin' ? '/painel' : '/inicio'); return; }
+    var alvo = null, params = {};
+    rotas.some(function (r) {
+      if (r.papel && r.papel !== perfil.papel) return false;
+      var m = caminho.match(r.re);
+      if (!m) return false;
+      r.nomes.forEach(function (n, i) { params[n] = decodeURIComponent(m[i + 1]); });
+      alvo = r; return true;
+    });
+    if (!alvo) { ir('/'); return; }
+    montarCasca();
+    atualizarNav(caminho);
+    var cont = $('#conteudo');
+    carregando(cont);
+    window.scrollTo(0, 0);
+    Promise.resolve().then(function () { return alvo.fn(cont, params); }).catch(function (e) {
+      cont.innerHTML = '<div class="pagina"><div class="msg msg-erro">' + esc(e.message || e) + '</div></div>';
+      console.error(e);
+    });
+  }
+
+  /* ================================================================
+   * Login
+   * ================================================================ */
+  function telaLogin() {
+    cascaMontada = false;
+    document.title = 'Entrar · ' + (CFG.NOME_ACADEMIA || 'Treinos');
+    $('#app').innerHTML =
+      '<div class="tela-login"><div class="caixa-login">' +
+        '<div class="logo">' + ic('haltere') + '</div>' +
+        '<h1 class="centro">' + esc(CFG.NOME_ACADEMIA || 'Treinos') + '</h1>' +
+        '<p class="sub centro">Entre com o usuário e a senha que você recebeu.</p>' +
+        '<form class="card mt" id="formLogin" autocomplete="on">' +
+          '<label for="lUsuario">Usuário</label>' +
+          '<input id="lUsuario" name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="ex.: joao.silva">' +
+          '<label for="lSenha">Senha</label>' +
+          '<input id="lSenha" name="senha" type="password" autocomplete="current-password" required>' +
+          '<button class="btn btn-primario btn-bloco btn-grande mt" type="submit" id="btnEntrar">Entrar</button>' +
+          '<div id="msgLogin"></div>' +
+        '</form>' +
+        (API.demo ? '<div class="msg msg-aviso"><b>Modo demonstração</b> (Supabase não configurado em js/config.js).<br>' +
+          'Professor: <b>admin</b> / <b>demo</b> · Aluno: <b>joao</b> / <b>demo</b><br>' +
+          '<span class="peq">Abra duas abas, uma de cada, para ver as notificações em tempo real.</span></div>' : '') +
+        '<p class="sub centro peq mt">Esqueceu a senha? Fale com seu professor.</p>' +
+      '</div></div>';
+    $('#formLogin').onsubmit = function (e) {
+      e.preventDefault();
+      var btn = $('#btnEntrar');
+      btn.disabled = true; btn.textContent = 'Entrando...';
+      $('#msgLogin').innerHTML = '';
+      API.entrar($('#lUsuario').value, $('#lSenha').value).then(function (p) {
+        if (!p.ativo) {
+          return API.sair().then(function () { throw new Error('Seu acesso está desativado. Fale com seu professor.'); });
+        }
+        location.hash = '/';
+        aoEntrar();
+        navegar();
+      }).catch(function (e) {
+        $('#msgLogin').innerHTML = '<div class="msg msg-erro">' + esc(e.message) + '</div>';
+        btn.disabled = false; btn.textContent = 'Entrar';
+      });
+    };
+  }
+
+  /* ================================================================
+   * Casca (topo + navegação)
+   * ================================================================ */
+  var cascaMontada = false;
+  var naoLidas = { notificacoes: 0, mensagens: 0 };
+
+  function itensNav(p) {
+    if (p.papel === 'admin') {
+      return [
+        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Alunos'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
+        ['/biblioteca', 'livro', 'Exercícios'], ['/notificacoes', 'sino', 'Avisos', 'notificacoes']
+      ];
+    }
+    return [
+      ['/inicio', 'casa', 'Início'], ['/historico', 'historico', 'Histórico'], ['/chat', 'chat', 'Professor', 'mensagens'],
+      ['/avaliacoes', 'grafico', 'Evolução'], ['/perfil', 'usuario', 'Perfil']
+    ];
+  }
+
+  function montarCasca() {
+    if (cascaMontada) return;
+    cascaMontada = true;
+    var p = API.perfil();
+    document.title = CFG.NOME_ACADEMIA || 'Treinos';
+    var nome = esc(CFG.NOME_ACADEMIA || 'Treinos').replace(/^(\S+)\s+(.+)$/, '$1 <span>$2</span>');
+    $('#app').innerHTML =
+      (API.demo ? '<div class="faixa-demo">Modo demonstração — os dados ficam só neste navegador</div>' : '') +
+      '<header class="topo"><div class="topo-int">' +
+        '<div class="marca">' + nome + (p.papel === 'admin' ? '<small>ADMIN</small>' : '') + '</div>' +
+        '<a class="btn-icone" href="#/notificacoes" aria-label="Notificações">' + ic('sino') + '<span class="contador oculto" data-cont="notificacoes"></span></a>' +
+        '<button class="btn-icone" id="btnMenu" type="button" aria-label="Menu">' + ic('usuario') + '</button>' +
+      '</div></header>' +
+      '<div class="layout">' +
+        '<nav class="nav" id="nav">' + itensNav(p).map(function (it) {
+          return '<a href="#' + it[0] + '" data-rota="' + it[0] + '">' + ic(it[1]) + '<span>' + it[2] + '</span>' +
+            (it[3] ? '<span class="contador oculto" data-cont="' + it[3] + '"></span>' : '') + '</a>';
+        }).join('') + '</nav>' +
+        '<main class="conteudo" id="conteudo"></main>' +
+      '</div>';
+    $('#btnMenu').onclick = abrirMenu;
+    pintarContadores();
+  }
+
+  function atualizarNav(caminho) {
+    $$('#nav a').forEach(function (a) {
+      var r = a.dataset.rota;
+      a.classList.toggle('ativo', caminho === r || caminho.indexOf(r + '/') === 0 ||
+        (r === '/alunos' && caminho.indexOf('/aluno/') === 0) || (r === '/inicio' && /^\/(treino|sessao)\//.test(caminho)));
+    });
+  }
+
+  function abrirMenu(e) {
+    e.stopPropagation();
+    var velho = $('.menu-suspenso');
+    if (velho) { velho.remove(); return; }
+    var p = API.perfil();
+    var m = document.createElement('div');
+    m.className = 'menu-suspenso';
+    m.innerHTML = '<div class="info"><b>' + esc(p.nome) + '</b><div class="sub peq">' + (p.papel === 'admin' ? 'Administrador' : esc(p.usuario)) + '</div></div>' +
+      (p.papel === 'admin'
+        ? '<a href="#/configuracoes">' + ic('engrenagem') + 'Configurações</a>'
+        : '<a href="#/perfil">' + ic('usuario') + 'Meu perfil</a>') +
+      '<button type="button" data-senha>' + ic('chave') + 'Trocar minha senha</button>' +
+      '<button type="button" data-notif>' + ic('sino') + 'Ativar notificações</button>' +
+      '<button type="button" data-sair>' + ic('sair') + 'Sair</button>';
+    document.body.appendChild(m);
+    function fechar() { m.remove(); document.removeEventListener('click', fora); }
+    function fora(ev) { if (!m.contains(ev.target)) fechar(); }
+    setTimeout(function () { document.addEventListener('click', fora); });
+    m.onclick = function (ev) {
+      if (ev.target.closest('a')) return fechar();
+      if (ev.target.closest('[data-sair]')) { fechar(); sair(); }
+      if (ev.target.closest('[data-senha]')) { fechar(); trocarSenha(); }
+      if (ev.target.closest('[data-notif]')) { fechar(); pedirPermissaoNotificacao(true); }
+    };
+  }
+
+  function sair() {
+    API.sair().then(function () { pararAssinatura(); location.hash = ''; telaLogin(); });
+  }
+
+  function trocarSenha() {
+    modal({
+      titulo: 'Trocar minha senha',
+      html: '<form><label>Nova senha</label><input name="s1" type="password" autocomplete="new-password" minlength="6">' +
+        '<label>Repita a nova senha</label><input name="s2" type="password" autocomplete="new-password"></form>',
+      botoes: [{ texto: 'Cancelar', valor: null }, {
+        texto: 'Salvar', classe: 'btn-primario', acao: function (f) {
+          var v = valoresForm(f);
+          if (v.s1.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+          if (v.s1 !== v.s2) throw new Error('As senhas não conferem.');
+          return API.trocarMinhaSenha(v.s1).then(function () { toast('Senha alterada.', 'ok'); });
+        }
+      }]
+    });
+  }
+
+  /* ================================================================
+   * Notificações e tempo real
+   * ================================================================ */
+  var desassinar = null;
+  var ouvintesTela = [];
+  function aoEvento(fn) {
+    ouvintesTela.push(fn);
+    aoSair(function () { ouvintesTela = ouvintesTela.filter(function (f) { return f !== fn; }); });
+  }
+  function pararAssinatura() { if (desassinar) { desassinar(); desassinar = null; } }
+
+  function aoEntrar() {
+    pararAssinatura();
+    desassinar = API.assinar(function (ev) {
+      if (ev.tabela === 'auth' && ev.evento === 'SAIU') { cascaMontada = false; telaLogin(); return; }
+      if (ev.tabela === 'notificacoes' && ev.evento === 'INSERT') avisar(ev.novo);
+      if (ev.tabela === 'notificacoes' || ev.tabela === 'mensagens') recontar();
+      ouvintesTela.forEach(function (fn) { try { fn(ev); } catch (e) { console.error(e); } });
+    });
+    recontar();
+    pedirPermissaoNotificacao(false);
+    registrarSW();
+  }
+
+  function recontar() {
+    var p = API.perfil();
+    if (!p) return;
+    Promise.all([API.listarNotificacoes(100), API.resumoConversas()]).then(function (r) {
+      naoLidas.notificacoes = r[0].filter(function (n) { return !n.lida; }).length;
+      naoLidas.mensagens = r[1].filter(function (m) { return !m.lida_em && m.remetente_id !== p.id; }).length;
+      pintarContadores();
+    }).catch(function () { /* silencioso */ });
+  }
+  function pintarContadores() {
+    $$('[data-cont]').forEach(function (el) {
+      var n = naoLidas[el.dataset.cont] || 0;
+      el.textContent = n > 99 ? '99+' : n;
+      el.classList.toggle('oculto', !n);
+    });
+    var total = naoLidas.notificacoes;
+    document.title = (total ? '(' + total + ') ' : '') + (CFG.NOME_ACADEMIA || 'Treinos');
+    if (navigator.setAppBadge) { try { total ? navigator.setAppBadge(total) : navigator.clearAppBadge(); } catch (e) { /* ignora */ } }
+  }
+
+  function bip() {
+    try {
+      var C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      var ctx = bip.ctx || (bip.ctx = new C());
+      [0, 0.18].forEach(function (atraso, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = i ? 1046 : 784;
+        g.gain.setValueAtTime(0.0001, ctx.currentTime + atraso);
+        g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + atraso + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + atraso + 0.16);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(ctx.currentTime + atraso); o.stop(ctx.currentTime + atraso + 0.18);
+      });
+    } catch (e) { /* sem som */ }
+  }
+
+  function linkDaNotificacao(n) {
+    var p = API.perfil();
+    if (p.papel === 'admin') {
+      if (n.tipo === 'mensagem' && n.aluno_id) return '/mensagens/' + n.aluno_id;
+      if (n.aluno_id) return '/aluno/' + n.aluno_id + '/historico';
+      return '/notificacoes';
+    }
+    if (n.tipo === 'mensagem') return '/chat';
+    return '/inicio';
+  }
+
+  function avisar(n) {
+    var emChat = n.tipo === 'mensagem' && location.hash === '#' + linkDaNotificacao(n);
+    if (!emChat) {
+      var t = toast('<b>' + esc(n.titulo) + '</b>' + esc(n.corpo || ''), n.tipo === 'treino_iniciado' ? 'ok' : '', 7000);
+      t.onclick = function () { t.remove(); ir(linkDaNotificacao(n)); };
+      bip();
+    }
+    if (window.Notification && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())) {
+      var opcoes = { body: n.corpo || '', tag: n.id, icon: 'img/icone-192.png', badge: 'img/icone-192.png', data: { url: urlBase() + '#' + linkDaNotificacao(n) } };
+      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready.then(function (reg) { reg.showNotification(n.titulo, opcoes); })
+          .catch(function () { new Notification(n.titulo, opcoes); });
+      } else {
+        try { new Notification(n.titulo, opcoes); } catch (e) { /* ignora */ }
+      }
+    }
+  }
+
+  function pedirPermissaoNotificacao(explicito) {
+    if (!window.Notification) { if (explicito) toast('Este navegador não suporta notificações. No iPhone, adicione o app à Tela de Início primeiro.', 'erro', 7000); return; }
+    if (Notification.permission === 'granted') { if (explicito) toast('As notificações já estão ativas neste aparelho.', 'ok'); return; }
+    if (Notification.permission === 'denied') { if (explicito) toast('As notificações foram bloqueadas. Libere nas configurações do navegador para este site.', 'erro', 7000); return; }
+    if (!explicito) return;
+    Notification.requestPermission().then(function (r) {
+      toast(r === 'granted' ? 'Notificações ativadas!' : 'Notificações não autorizadas.', r === 'granted' ? 'ok' : 'erro');
+    });
+  }
+
+  function registrarSW() {
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+    navigator.serviceWorker.register('sw.js').catch(function () { /* opcional */ });
+  }
+
+  /* ================================================================
+   * Telas comuns: notificações e chat
+   * ================================================================ */
+  var ICONE_NOTIF = { treino_iniciado: 'play', treino_concluido: 'check', mensagem: 'chat', treino_atualizado: 'haltere' };
+
+  rota('/notificacoes', function (el) {
+    function desenhar() {
+      return API.listarNotificacoes(150).then(function (lista) {
+        var novas = lista.filter(function (n) { return !n.lida; });
+        var p = API.perfil();
+        el.innerHTML = '<div class="pagina">' +
+          '<div class="cabecalho-pagina"><div><h1>Notificações</h1><p class="sub">' +
+            (p.papel === 'admin' ? 'Quem começou e terminou treino, e mensagens dos alunos.' : 'Avisos do seu professor.') + '</p></div>' +
+            '<div class="btns">' +
+              (novas.length ? '<button class="btn btn-peq" id="btnTodasLidas">' + ic('check', 'p') + 'Marcar todas como lidas</button>' : '') +
+              (lista.length - novas.length ? '<button class="btn btn-peq btn-fantasma" id="btnLimpar">' + ic('lixo', 'p') + 'Limpar lidas</button>' : '') +
+            '</div></div>' +
+          (window.Notification && Notification.permission === 'default'
+            ? '<div class="msg msg-aviso linha entre mb"><span>Receba um alerta no celular/computador quando algo acontecer.</span><button class="btn btn-peq btn-primario" id="btnPermitir">Ativar alertas</button></div>' : '') +
+          (lista.length ? '<div class="lista">' + lista.map(function (n) {
+            return '<div class="notif ' + (n.lida ? '' : 'nova') + '" data-id="' + n.id + '">' +
+              '<div class="ic ' + esc(n.tipo) + '">' + ic(ICONE_NOTIF[n.tipo] || 'sino') + '</div>' +
+              '<div class="cresce"><div class="linha entre nowrap"><b class="trunc">' + esc(n.titulo) + '</b><span class="sub peq">' + relativo(n.criado_em) + '</span></div>' +
+              '<div class="sub">' + esc(n.corpo) + '</div></div></div>';
+          }).join('') + '</div>' : vazio('sino', 'Nenhuma notificação por enquanto.')) +
+          '</div>';
+        var mapa = {};
+        lista.forEach(function (n) { mapa[n.id] = n; });
+        $$('.notif', el).forEach(function (d) {
+          d.onclick = function () {
+            var n = mapa[d.dataset.id];
+            API.marcarNotificacoesLidas([n.id]).then(recontar);
+            ir(linkDaNotificacao(n));
+          };
+        });
+        var b = $('#btnTodasLidas', el);
+        if (b) b.onclick = function () { API.marcarNotificacoesLidas().then(function () { recontar(); desenhar(); }).catch(erro); };
+        var l = $('#btnLimpar', el);
+        if (l) l.onclick = function () { API.limparNotificacoes().then(desenhar).catch(erro); };
+        var pr = $('#btnPermitir', el);
+        if (pr) pr.onclick = function () { pedirPermissaoNotificacao(true); setTimeout(desenhar, 1500); };
+      });
+    }
+    aoEvento(function (ev) { if (ev.tabela === 'notificacoes') desenhar(); });
+    return desenhar();
+  });
+
+  /** Chat reutilizável (aluno com professor / professor com aluno). */
+  function montarChat(el, alunoId, nomeOutro) {
+    var eu = API.perfil();
+    el.innerHTML = '<div class="chat"><div class="chat-msgs" id="msgs"><div class="spinner"></div></div>' +
+      '<form class="chat-form" id="formChat"><textarea id="txtMsg" placeholder="Escreva uma mensagem..." maxlength="4000" rows="1"></textarea>' +
+      '<button class="btn btn-primario" type="submit" aria-label="Enviar">' + ic('direita') + '</button></form></div>';
+    var caixa = $('#msgs', el), txt = $('#txtMsg', el);
+    var vistas = {};
+    function bolha(m) {
+      return '<div class="bolha ' + (m.remetente_id === eu.id ? 'minha' : 'dele') + '">' + esc(m.texto) +
+        '<span class="hora">' + horaBR(m.criado_em) + (m.remetente_id === eu.id && m.lida_em ? ' ✓✓' : '') + '</span></div>';
+    }
+    function desenhar(lista) {
+      var html = '', dia = '';
+      lista.forEach(function (m) {
+        vistas[m.id] = true;
+        var d = chaveDia(m.criado_em);
+        if (d !== dia) {
+          dia = d;
+          var dd = diasEntre(m.criado_em, new Date());
+          html += '<div class="chat-dia">' + (dd === 0 ? 'Hoje' : dd === 1 ? 'Ontem' : dataBR(m.criado_em)) + '</div>';
+        }
+        html += bolha(m);
+      });
+      caixa.innerHTML = html || vazio('chat', 'Nenhuma mensagem ainda. Mande um oi para ' + esc(nomeOutro) + '!');
+      caixa.scrollTop = caixa.scrollHeight;
+    }
+    function carregar() {
+      return API.listarMensagens(alunoId).then(function (l) {
+        desenhar(l);
+        if (l.some(function (m) { return !m.lida_em && m.remetente_id !== eu.id; })) {
+          API.marcarLidas(alunoId).then(recontar);
+        }
+        // notificações de mensagem desta conversa ficam lidas também
+        return API.listarNotificacoes(100).then(function (ns) {
+          var ids = ns.filter(function (n) { return !n.lida && n.tipo === 'mensagem' && n.aluno_id === alunoId; }).map(function (n) { return n.id; });
+          if (ids.length) return API.marcarNotificacoesLidas(ids).then(recontar);
+        });
+      });
+    }
+    txt.addEventListener('input', function () { txt.style.height = 'auto'; txt.style.height = Math.min(140, txt.scrollHeight) + 'px'; });
+    txt.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); $('#formChat', el).requestSubmit(); }
+    });
+    $('#formChat', el).onsubmit = function (e) {
+      e.preventDefault();
+      var t = txt.value.trim();
+      if (!t) return;
+      txt.value = ''; txt.style.height = '';
+      API.enviarMensagem(alunoId, t).then(carregar).catch(function (er) { txt.value = t; erro(er); });
+    };
+    aoEvento(function (ev) {
+      if (ev.tabela === 'mensagens' && ev.novo && ev.novo.aluno_id === alunoId) carregar();
+    });
+    return carregar();
+  }
+
+  /* ================================================================
+   * Início
+   * ================================================================ */
+  function iniciar() {
+    window.addEventListener('hashchange', navegar);
+    API.iniciar().then(function (p) {
+      if (p && !p.ativo) return API.sair().then(telaLogin);
+      if (p) aoEntrar();
+      navegar();
+    }).catch(function (e) {
+      $('#app').innerHTML = '<div class="tela-login"><div class="caixa-login"><div class="msg msg-erro">' + esc(e.message || e) +
+        '</div><button class="btn btn-bloco mt" onclick="location.reload()">Tentar de novo</button></div></div>';
+    });
+  }
+
+  window.UI = {
+    ic: ic, esc: esc, urlSegura: urlSegura, $: $, $$: $$, avatar: avatar, iniciais: iniciais,
+    dataBR: dataBR, horaBR: horaBR, dataHoraBR: dataHoraBR, chaveDia: chaveDia, relativo: relativo,
+    inicioDoDia: inicioDoDia, inicioDaSemana: inicioDaSemana, diasEntre: diasEntre,
+    duracaoMin: duracaoMin, duracaoTxt: duracaoTxt, letraTreino: letraTreino, whatsLink: whatsLink, urlBase: urlBase,
+    toast: toast, erro: erro, modal: modal, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
+    montarChat: montarChat, bip: bip, recontar: recontar
+  };
+  window.App = { iniciar: iniciar, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };
+})();

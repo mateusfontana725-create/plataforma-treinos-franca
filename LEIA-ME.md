@@ -1,71 +1,144 @@
 # Plataforma de Treinos
 
-Site estático (GitHub Pages) + planilha Google como banco de dados, via Google Apps Script.
+App web (funciona no celular e no computador, dá para instalar como aplicativo) para o professor
+montar e acompanhar os treinos dos alunos. **Um link só**: cada pessoa entra com usuário e senha e vê
+apenas o que é dela.
+
+- **Site:** arquivos estáticos (GitHub Pages ou qualquer hospedagem).
+- **Banco, login e tempo real:** [Supabase](https://supabase.com) (plano gratuito é suficiente).
+
+## O que tem
+
+**Professor (administrador)**
+- Painel: quem está **treinando agora**, treinos do dia, frequência da semana, gráfico de 14 dias,
+  alunos que **não treinam há 5+ dias** (com atalho para mensagem/WhatsApp) e atividade recente.
+- **Notificação na hora** em que um aluno **começa** ou **termina** um treino (com duração, nota de
+  esforço e comentário) e quando manda mensagem: alerta com som no app, notificação do navegador e,
+  opcionalmente, **Telegram** (chega mesmo com o app fechado).
+- Alunos: cadastrar (gera usuário e senha e já monta a mensagem para mandar pelo WhatsApp), editar,
+  desativar/reativar acesso, redefinir senha, trocar usuário, excluir.
+- Treinos (fichas A, B, C...): criar, editar, duplicar, reordenar, ocultar, excluir, copiar para outro
+  aluno ou importar de outro aluno, imprimir. Cada exercício tem séries, repetições, carga, descanso,
+  método (drop-set, bi-set...), observação e link de vídeo.
+- **Biblioteca de exercícios** com grupo muscular, vídeo e dicas (preenche o treino automaticamente).
+- Histórico de cada aluno: treinos feitos, duração, esforço, comentários, **cargas usadas** e mapa de frequência.
+- **Avaliações físicas** (peso, % gordura, medidas, IMC) com a diferença em relação à anterior.
+- **Chat** com cada aluno dentro do app e mensagem para todos os alunos de uma vez.
+
+**Aluno**
+- Vê só os próprios treinos, com vídeos e orientações, e o "próximo treino" sugerido.
+- **Iniciar treino** (o professor é avisado), marcar série por série, **cronômetro de descanso**
+  automático (com som e vibração), anotar a carga usada, finalizar com nota de esforço e comentário.
+- Histórico, calendário do mês, semanas seguidas treinando, evolução das avaliações (gráfico de peso).
+- Chat com o professor, notificações (treino novo/atualizado, mensagem), trocar a própria senha.
+
+## Arquivos
 
 | Arquivo | Para quê |
 |---|---|
-| `index.html` + `js/aluno.js` | Página do aluno: digita o código (ou abre `…/?codigo=XXX`) e vê o treino |
-| `admin.html` + `js/admin.js` | Página do professor: alunos e montagem de treinos (acesso por senha) |
-| `css/estilo.css` | Estilo compartilhado (tema escuro, feito para celular) |
-| `js/config.js` | `API_URL` e `NOME_ACADEMIA` — **o único arquivo que você edita** |
-| `Codigo.gs` | Cópia do script que fica na planilha (no GitHub é só backup) |
+| `js/config.js` | **O único arquivo que você edita**: URL e chave do Supabase, nome da academia |
+| `supabase/schema.sql` | Cria tabelas, segurança e notificações no Supabase (rodar uma vez) |
+| `index.html` | A página única (login + app) |
+| `js/api.js` | Comunicação com o Supabase (e o modo demonstração) |
+| `js/app.js` | Login, menu, rotas, notificações, chat |
+| `js/admin.js` / `js/aluno.js` | Telas do professor / do aluno |
+| `css/estilo.css` | Visual |
+| `manifest.webmanifest`, `sw.js`, `img/` | Instalar como aplicativo no celular |
 
-A página do professor fica em `https://SEU-USUARIO.github.io/plataforma-treinos-franca/admin.html`.
-Ela não é linkada em lugar nenhum da página do aluno.
+---
 
-## 1. Atualizar o script na planilha
+## Testar agora, sem configurar nada (modo demonstração)
 
-1. Abra a planilha > **Extensões > Apps Script**.
-2. Apague todo o conteúdo do `Código.gs` de lá e cole o conteúdo de `Codigo.gs` deste repositório. Salve (ícone de disquete).
-3. Se as abas ainda não existem: selecione a função `configurarPlanilha` no topo e clique em **Executar**.
+Com `SUPABASE_URL` vazio em `js/config.js`, o app roda com dados de exemplo salvos só no navegador.
 
-Os nomes das colunas precisam ser os do cabeçalho (`Nome, Código, Objetivo, Observações, Ativo` e
-`Aluno, Treino, Ordem, Exercício, Séries, Repetições, Carga, Descanso, Observação, Vídeo`);
-a ordem das colunas pode mudar, o script procura pelo nome.
+```bash
+python3 -m http.server 8000
+```
 
-## 2. Criar uma NOVA VERSÃO da implantação (obrigatório a cada mudança no script)
+Abra `http://localhost:8000`. Professor: **admin / demo**. Aluno: **joao / demo** (também `maria`, `carlos`).
+Abra o professor numa aba e o aluno em outra: quando o aluno tocar em **Iniciar treino**, o aviso aparece
+na aba do professor.
 
-Sem isso, o site continua usando o código antigo.
+---
 
-1. No Apps Script: **Implantar > Gerenciar implantações**.
-2. Clique no **lápis (editar)** da implantação existente.
-3. Em **Versão**, escolha **Nova versão** > **Implantar**.
-4. Confira: *Executar como* = **Eu**; *Quem pode acessar* = **Qualquer pessoa**.
+## Configuração (uma vez só)
 
-Editando a implantação existente, a URL (`…/exec`) continua a mesma.
-Se for a primeira vez: **Implantar > Nova implantação > App da Web**, com as mesmas opções,
-e copie a URL `…/exec` para `API_URL` em `js/config.js`.
+### 1. Criar o projeto no Supabase
+1. Crie uma conta em supabase.com > **New project** (região *South America (São Paulo)*). Guarde a senha do banco.
+2. **SQL Editor > New query**: cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**.
+   (Pode rodar de novo no futuro sem perder dados.)
 
-## 3. Definir a senha do professor
+### 2. Ajustar o login
+Em **Authentication > Sign In / Providers** (ou *Authentication > Settings*, dependendo da versão do painel):
+- **Allow new users to sign up**: **DESLIGADO** (só você cria alunos, pelo app).
+- **Confirm email**: **DESLIGADO**.
 
-A senha fica só nas Propriedades do Script (chave `SENHA_ADMIN`), nunca no site. Escolha **uma** forma:
+### 3. Criar o seu login de administrador
+**Authentication > Users > Add user > Create new user**: seu e-mail e uma senha forte, marque
+**Auto Confirm User**. O **primeiro** usuário criado vira administrador automaticamente.
 
-- **Pelo menu da planilha:** recarregue a planilha, vá em **Treinos > Definir senha do professor** e digite a senha.
-- **Pelo editor:** em `definirSenha()`, escreva a senha em `NOVA_SENHA`, clique em **Executar**, depois **apague** a senha do código e salve.
-- **Manualmente:** Apps Script > **Configurações do projeto** (engrenagem) > **Propriedades do script** > Adicionar: `SENHA_ADMIN` = sua senha.
+> Se você já tinha criado usuários antes de rodar o `schema.sql`, garanta que o seu é admin rodando no SQL Editor:
+> `update public.perfis set papel = 'admin' where email = 'seu@email.com';`
 
-Trocar a senha não exige nova versão. Após 20 senhas erradas em 10 minutos, o login fica bloqueado por 10 minutos.
+### 4. Ligar o site ao Supabase
+Em **Project Settings > API** (ou **Connect**), copie:
+- **Project URL** → `SUPABASE_URL`
+- **anon / public key** (ou *publishable key*) → `SUPABASE_ANON_KEY`
 
-## 4. Testar
+e cole em `js/config.js`. Ajuste também `NOME_ACADEMIA`, `NOME_PROFESSOR` e (opcional) `WHATSAPP_PROFESSOR`.
 
-**Sem planilha (modo demonstração):** deixe `API_URL: ''` em `js/config.js` e abra o site.
-- Aluno: código `demo`.
-- Professor (`admin.html`): senha `demo`. As alterações ficam salvas só no seu navegador
-  e aparecem também na página do aluno, para você testar o fluxo inteiro.
+> Use **somente** a chave *anon/publishable*. A chave *service_role/secret* **nunca** pode ir para o site.
+> A anon é pública por natureza: quem protege os dados são as regras de segurança do `schema.sql`.
 
-Para abrir no computador sem publicar: na pasta do projeto rode `python3 -m http.server` e acesse
-`http://localhost:8000` (abrir o arquivo direto com dois cliques pode bloquear alguns recursos).
+### 5. Publicar
+Faça commit/push e ative o **GitHub Pages** (Settings > Pages > Branch `main`, pasta `/root`).
+O link fica `https://SEU-USUARIO.github.io/plataforma-treinos-franca/`.
+Esse é o link para você **e** para os alunos.
 
-**Com a planilha:** coloque a URL em `API_URL`, faça o push e, no site publicado:
-1. Entre em `admin.html` com a senha, crie um aluno de teste e um treino, toque em **Salvar**.
-2. Confira as linhas na aba **Treinos** da planilha.
-3. Use **Copiar link + código** e abra o link no celular: o treino deve aparecer.
-4. Desative o aluno de teste: o link deve passar a dizer "aluno inativo".
+### 6. Usar
+1. Entre com seu e-mail e senha (você cai no painel de administrador).
+2. **Alunos > Novo aluno**: o app sugere o usuário e gera uma senha; depois mostra a mensagem
+   pronta para enviar no WhatsApp com link, usuário e senha.
+3. Abra o aluno > **Novo treino**, monte e salve. Ele já vê no celular dele.
+4. Toque no seu ícone (canto superior) > **Ativar notificações** para receber os alertas neste aparelho.
 
-## Dicas de uso
+O aluno entra só com o **usuário** (ex.: `joao.silva`), sem e-mail. Internamente o Supabase usa
+`joao.silva@<DOMINIO_LOGIN>`; não mude `DOMINIO_LOGIN` depois de criar alunos.
 
-- Nada vai para a planilha até tocar em **Salvar** (a barra inferior avisa "Alterações não salvas").
-- Treino sem exercícios não é gravado.
-- O nome do aluno precisa ser único (a aba Treinos liga os exercícios pelo nome). Ao renomear um aluno, a aba Treinos é atualizada junto.
-- **Copiar p/ aluno** grava direto no outro aluno; **Importar** traz treinos de outro aluno para a tela atual (depois é só Salvar).
-- Se o Google pedir autorização ao executar uma função pela primeira vez, aceite (é o seu próprio script).
+---
+
+## Notificações: como chegam até você
+
+| Situação | Como você fica sabendo |
+|---|---|
+| App aberto (qualquer aba) | Alerta na tela com som + contador no sino |
+| App aberto em segundo plano / minimizado | Notificação do sistema (depois de **Ativar notificações**) |
+| App fechado | **Telegram** (opcional, abaixo) |
+| Sempre | Fica registrado em **Avisos** e no painel |
+
+### Avisos no Telegram (opcional, recomendado)
+1. No Telegram, fale com **@BotFather** > `/newbot` > escolha um nome. Ele responde com o **token**.
+2. Mande qualquer mensagem para o seu bot novo.
+3. Abra no navegador `https://api.telegram.org/bot<TOKEN>/getUpdates` e copie o número em `"chat":{"id": ...}`.
+4. No Supabase: **Database > Extensions** > ative **pg_net**.
+5. No app: menu > **Configurações > Avisos no Telegram**: cole o token e o chat id e salve.
+
+A partir daí, cada treino iniciado/concluído chega no seu Telegram na hora.
+
+---
+
+## Segurança
+- Toda a proteção está no banco (Row Level Security): mesmo que alguém mexa no código do site,
+  um aluno só consegue ler os próprios treinos, histórico, avaliações e conversa, e só consegue
+  criar/atualizar os próprios registros de treino e mensagens.
+- Criar, excluir, trocar usuário e redefinir senha de alunos são funções do banco que só o
+  administrador consegue executar.
+- Aluno desativado não vê mais os treinos nem consegue registrar treino ou mandar mensagem.
+- Senhas são guardadas criptografadas pelo Supabase; nem o professor consegue vê-las (só redefinir).
+
+## Dúvidas comuns
+- **"Usuário ou senha incorretos" no meu login de admin:** confira se marcou *Auto Confirm User*.
+- **"Seu login existe, mas não tem perfil":** rode o `schema.sql` de novo.
+- **Notificação não aparece no iPhone:** é preciso abrir o site no Safari, **Compartilhar > Adicionar à
+  Tela de Início** e ativar as notificações pelo app instalado (iOS 16.4+). O Telegram funciona sempre.
+- **Mudei o site e o celular mostra a versão antiga:** feche e abra o app de novo.
