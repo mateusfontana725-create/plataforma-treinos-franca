@@ -541,6 +541,21 @@ grant execute on function public.salvar_treino(jsonb) to authenticated;
 
 
 -- ---------------------------------------------------------------------
+-- Permissões de acesso às tabelas (projetos novos do Supabase não liberam
+-- as tabelas automaticamente). Quem filtra O QUE cada um vê são as regras acima.
+-- ---------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on
+  public.perfis, public.biblioteca, public.treinos, public.treino_exercicios, public.sessoes,
+  public.mensagens, public.avaliacoes, public.notificacoes, public.configuracoes, public.config_publica
+  to authenticated;
+grant select on public.config_publica to anon;
+grant execute on function public.eh_admin() to authenticated;
+grant execute on function public.eu_ativo() to authenticated;
+grant execute on function public.marcar_mensagens_lidas(uuid) to authenticated;
+
+
+-- ---------------------------------------------------------------------
 -- Tempo real (chat, notificações e "quem está treinando agora")
 -- ---------------------------------------------------------------------
 do $$
