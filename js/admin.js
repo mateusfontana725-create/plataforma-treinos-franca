@@ -250,14 +250,15 @@
       $('#listaAlunos', el).innerHTML = lista.length ? lista.map(function (a) {
         var ult = dados.ultimo[a.id];
         var agora = dados.agora[a.id];
-        return '<a class="item ' + (a.ativo ? '' : 'inativo') + '" href="#/aluno/' + a.id + '">' + U.avatar(a.nome) +
+        return '<div class="item-linha"><a class="item ' + (a.ativo ? '' : 'inativo') + '" href="#/aluno/' + a.id + '">' + U.avatar(a.nome) +
           '<div class="cresce"><div class="titulo trunc">' + esc(a.nome) + '</div>' +
           '<div class="sub peq trunc">' + (dados.profs ? '<b style="color:var(--acento-2)">' + esc(nomeDe(dados.profs, a.professor_id) || 'Sem professor') + '</b> · ' : '') +
           esc(a.usuario) + (a.objetivo ? ' · ' + esc(a.objetivo) : '') + ' · ' + (dados.qtd[a.id] || 0) + ' treino(s)</div></div>' +
           (agora ? '<span class="badge badge-ok"><span class="pulso"></span>Treinando</span>'
             : !a.ativo ? '<span class="badge badge-erro">Inativo</span>'
             : '<span class="sub peq">' + (ult ? U.relativo(ult) : 'sem treinos') + '</span>') +
-          ic('direita', 'p chevron') + '</a>';
+          ic('direita', 'p chevron') + '</a>' +
+          '<button class="btn-icone" type="button" data-acoes="' + a.id + '" title="Editar ou excluir" aria-label="Ações de ' + esc(a.nome) + '">' + ic('menu') + '</button></div>';
       }).join('') : U.vazio('alunos', dados.alunos.length ? 'Nenhum aluno encontrado.' : 'Nenhum aluno cadastrado ainda.');
     }
     return Promise.all([API.listarAlunos(), API.listarSessoes({ limite: 1000 }), carregarEquipe()]).then(function (r) {
@@ -278,6 +279,12 @@
         }).join('') + '</div>' +
         '<div class="lista" id="listaAlunos"></div></div>';
       $('#busca', el).oninput = function (e) { filtro.texto = e.target.value; pintar(); };
+      $('#listaAlunos', el).onclick = function (e) {
+        var b = e.target.closest('[data-acoes]');
+        if (!b) return;
+        var a = dados.alunos.filter(function (x) { return x.id === b.dataset.acoes; })[0];
+        acoesAluno(a).then(function (mudou) { if (mudou) App.navegar(); }).catch(U.erro);
+      };
       var fsel = $('#filtroProf', el);
       if (fsel) fsel.onchange = function () { filtroProfessor(fsel.value); pintar(); };
       $$('[data-f]', el).forEach(function (b) {
@@ -310,12 +317,16 @@
           (profs ? 'Professor: <b>' + esc(nomeDe(profs, a.professor_id) || '—') + '</b> · ' : '') + esc(a.usuario) +
           (a.objetivo ? ' · ' + esc(a.objetivo) : '') + (a.ativo ? '' : ' · <span class="badge badge-erro">Inativo</span>') + '</div></div></div>' +
           '<div class="btns">' + (w ? '<a class="btn btn-peq" target="_blank" rel="noopener" href="' + esc(w) + '">' + ic('whats', 'p') + 'WhatsApp</a>' : '') +
-          '<button class="btn btn-peq" id="btnAcesso">' + ic('chave', 'p') + 'Enviar acesso</button></div></div>' +
+          '<button class="btn btn-peq" id="btnAcesso">' + ic('chave', 'p') + 'Enviar acesso</button>' +
+          '<button class="btn btn-peq" id="btnEditarAluno">' + ic('editar', 'p') + 'Editar</button>' +
+          '<button class="btn btn-peq btn-perigo" id="btnExcluirAluno">' + ic('lixo', 'p') + 'Excluir</button></div></div>' +
         (a.observacoes ? '<div class="msg msg-aviso mb" style="margin-top:0">' + esc(a.observacoes) + '</div>' : '') +
         '<div class="abas">' + ABAS_ALUNO.map(function (x) {
           return '<a class="aba ' + (x[0] === aba ? 'ativa' : '') + '" href="#/aluno/' + a.id + '/' + x[0] + '">' + ic(x[2], 'p') + x[1] + '</a>';
         }).join('') + '</div><div id="abaConteudo"><div class="spinner"></div></div></div>';
       $('#btnAcesso', el).onclick = function () { mostrarAcesso(a); };
+      $('#btnEditarAluno', el).onclick = function () { editarAluno(a).then(function (ok) { if (ok) App.navegar(); }).catch(U.erro); };
+      $('#btnExcluirAluno', el).onclick = function () { excluirAluno(a).then(function (ok) { if (ok) App.ir('/alunos'); }).catch(U.erro); };
       var alvo = $('#abaConteudo', el);
       var fn = { treinos: abaTreinos, historico: abaHistorico, avaliacoes: abaAvaliacoes, mensagens: abaMensagens, dados: abaDados }[aba] || abaTreinos;
       return fn(alvo, a);
@@ -743,6 +754,67 @@
   function abaDados(el, aluno) {
     return carregarEquipe().then(function (profs) { montarAbaDados(el, aluno, profs); });
   }
+  // Editar / excluir aluno: usados na lista, no topo da página do aluno e na aba "Dados e acesso".
+  function salvarDadosAluno(aluno, v, profs) {
+    if (!v.nome) return Promise.reject(new Error('Informe o nome.'));
+    if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) return Promise.reject(new Error('Usuário inválido (3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado).'));
+    if (v.usuario === aluno.usuario) delete v.usuario;
+    if (v.professor_id && v.professor_id !== aluno.professor_id &&
+        !confirm('Transferir ' + aluno.nome + ' para ' + nomeDe(profs, v.professor_id) + '? O novo professor passa a ver treinos, histórico e mensagens.')) return Promise.resolve(false);
+    return API.atualizarAluno(aluno.id, v).then(function () { U.toast('Dados salvos.', 'ok'); return true; });
+  }
+  function editarAluno(aluno) {
+    return carregarEquipe().then(function (profs) {
+      return U.modal({
+        titulo: 'Editar ' + aluno.nome, html: formAluno(aluno, profs),
+        aoAbrir: function (m) { ligarFormAluno($('form', m), false); },
+        botoes: [{ texto: 'Cancelar', valor: null }, {
+          texto: 'Salvar', classe: 'btn-primario', acao: function (m) { return salvarDadosAluno(aluno, U.valoresForm($('form', m)), profs); }
+        }]
+      });
+    });
+  }
+  function excluirAluno(aluno) {
+    return U.modal({
+      titulo: 'Excluir ' + aluno.nome,
+      html: '<p class="sub">Apaga o login, os treinos, o histórico, as avaliações e as mensagens. <b>Não dá para desfazer.</b> Se for só uma pausa, prefira desativar o acesso.</p>' +
+        '<form><label>Para confirmar, digite o usuário <b>' + esc(aluno.usuario) + '</b></label><input name="c" autocapitalize="none" autocomplete="off"></form>',
+      botoes: [{ texto: 'Cancelar', valor: null }, {
+        texto: 'Excluir', classe: 'btn-perigo', acao: function (m) {
+          if (U.valoresForm(m).c.toLowerCase() !== aluno.usuario) throw new Error('O usuário digitado não confere.');
+          return API.excluirAluno(aluno.id);
+        }
+      }]
+    }).then(function (ok) { if (ok) U.toast('Aluno excluído.', 'ok'); return !!ok; });
+  }
+  function alternarAtivo(aluno) {
+    return API.atualizarAluno(aluno.id, { ativo: !aluno.ativo }).then(function () {
+      U.toast(aluno.ativo ? 'Acesso desativado.' : 'Acesso reativado.', 'ok'); return true;
+    });
+  }
+  // Menu de ações de um aluno (botão da lista)
+  function acoesAluno(aluno) {
+    var escolha = null;
+    return U.modal({
+      titulo: aluno.nome,
+      html: '<div class="lista">' + [
+        ['editar', 'editar', 'Editar dados'], ['acesso', 'chave', 'Enviar acesso'],
+        ['ativo', 'usuario', aluno.ativo ? 'Desativar acesso' : 'Reativar acesso'], ['excluir', 'lixo', 'Excluir aluno']
+      ].map(function (x) {
+        return '<button type="button" class="item" data-acao-aluno="' + x[0] + '"' + (x[0] === 'excluir' ? ' style="color:var(--erro)"' : '') + '>' + ic(x[1]) + '<div class="cresce titulo">' + x[2] + '</div></button>';
+      }).join('') + '</div>',
+      aoAbrir: function (m) {
+        $$('[data-acao-aluno]', m).forEach(function (b) { b.onclick = function () { escolha = b.dataset.acaoAluno; $('[data-fechar]', m).click(); }; });
+      }
+    }).then(function () {
+      if (escolha === 'editar') return editarAluno(aluno);
+      if (escolha === 'acesso') return mostrarAcesso(aluno).then(function () { return false; });
+      if (escolha === 'ativo') return alternarAtivo(aluno);
+      if (escolha === 'excluir') return excluirAluno(aluno);
+      return false;
+    });
+  }
+
   function montarAbaDados(el, aluno, profs) {
     el.innerHTML = '<div class="card">' + formAluno(aluno, profs) +
       '<div class="btns mt"><button class="btn btn-primario" id="btnSalvarAluno">' + ic('check', 'p') + 'Salvar dados</button></div><div id="msgAluno"></div></div>' +
@@ -754,17 +826,7 @@
     var f = $('form', el);
     ligarFormAluno(f, false);
     $('#btnSalvarAluno', el).onclick = function () {
-      var v = U.valoresForm(f);
-      if (!v.nome) return U.toast('Informe o nome.', 'erro');
-      if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) return U.toast('Usuário inválido (3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado).', 'erro');
-      if (v.usuario === aluno.usuario) delete v.usuario;
-      if (v.professor_id && v.professor_id !== aluno.professor_id) {
-        if (!confirm('Transferir ' + aluno.nome + ' para ' + nomeDe(profs, v.professor_id) + '? O novo professor passa a ver treinos, histórico e mensagens.')) return;
-      }
-      API.atualizarAluno(aluno.id, v).then(function () {
-        U.toast('Dados salvos.', 'ok');
-        App.navegar();
-      }).catch(U.erro);
+      salvarDadosAluno(aluno, U.valoresForm(f), profs).then(function (ok) { if (ok) App.navegar(); }).catch(U.erro);
     };
     $('#btnSenha', el).onclick = function () {
       U.modal({
@@ -780,24 +842,8 @@
         }]
       }).then(function (s) { if (s) mostrarAcesso(aluno, s); });
     };
-    $('#btnAtivo', el).onclick = function () {
-      API.atualizarAluno(aluno.id, { ativo: !aluno.ativo }).then(function () {
-        U.toast(aluno.ativo ? 'Acesso desativado.' : 'Acesso reativado.', 'ok');
-        App.navegar();
-      }).catch(U.erro);
-    };
-    $('#btnExcluir', el).onclick = function () {
-      U.modal({
-        titulo: 'Excluir ' + aluno.nome,
-        html: '<p class="sub">Para confirmar, digite o usuário <b>' + esc(aluno.usuario) + '</b>:</p><form><input name="c" autocapitalize="none"></form>',
-        botoes: [{ texto: 'Cancelar', valor: null }, {
-          texto: 'Excluir', classe: 'btn-perigo', acao: function (m) {
-            if (U.valoresForm(m).c !== aluno.usuario) throw new Error('O usuário digitado não confere.');
-            return API.excluirAluno(aluno.id);
-          }
-        }]
-      }).then(function (ok) { if (ok) { U.toast('Aluno excluído.', 'ok'); App.ir('/alunos'); } });
-    };
+    $('#btnAtivo', el).onclick = function () { alternarAtivo(aluno).then(App.navegar).catch(U.erro); };
+    $('#btnExcluir', el).onclick = function () { excluirAluno(aluno).then(function (ok) { if (ok) App.ir('/alunos'); }); };
     return Promise.resolve();
   }
 
