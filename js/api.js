@@ -152,14 +152,27 @@
         return sb.rpc('admin_criar_aluno', {
           p_usuario: d.usuario, p_senha: d.senha, p_email: emailDoUsuario(d.usuario), p_nome: d.nome,
           p_telefone: d.telefone || '', p_objetivo: d.objetivo || '', p_observacoes: d.observacoes || '',
-          p_nascimento: d.nascimento || null
+          p_nascimento: d.nascimento || null, p_professor: d.professor_id || null
         }).then(ok);
+      },
+      criarProfessor: function (d) {
+        return sb.rpc('admin_criar_professor', {
+          p_usuario: d.usuario, p_senha: d.senha, p_email: emailDoUsuario(d.usuario), p_nome: d.nome, p_telefone: d.telefone || ''
+        }).then(ok);
+      },
+      listarProfessores: function () {
+        return sb.from('perfis').select('*').in('papel', ['admin', 'professor']).order('nome').then(ok);
+      },
+      excluirProfessor: function (id, destino) {
+        return sb.rpc('admin_excluir_professor', { p_prof: id, p_destino: destino || null }).then(ok);
       },
       atualizarAluno: function (id, d) {
         var campos = {};
-        ['nome', 'telefone', 'objetivo', 'observacoes', 'ativo'].forEach(function (c) { if (c in d) campos[c] = d[c]; });
-        if ('nascimento' in d) campos.nascimento = d.nascimento || null;
-        var p = sb.from('perfis').update(campos).eq('id', id).then(ok);
+        ['nome', 'telefone', 'objetivo', 'observacoes', 'ativo', 'nascimento', 'professor_id'].forEach(function (c) {
+          if (c in d) campos[c] = d[c] === undefined ? null : d[c];
+        });
+        if (!campos.professor_id) delete campos.professor_id;
+        var p = sb.rpc('editar_perfil', { p_id: id, p: campos }).then(ok);
         if (d.usuario) {
           p = p.then(function () {
             return sb.rpc('admin_alterar_usuario', { p_aluno: id, p_usuario: d.usuario, p_email: emailDoUsuario(d.usuario) }).then(ok);
@@ -330,6 +343,7 @@
       var joao = 'a0000000-0000-4000-8000-000000000002';
       var maria = 'a0000000-0000-4000-8000-000000000003';
       var carlos = 'a0000000-0000-4000-8000-000000000004';
+      var carla = 'a0000000-0000-4000-8000-000000000005';
       var tA = uuid(), tB = uuid(), tC = uuid(), tM = uuid();
       function ex(tid, ordem, nome, s, r, c, d, extra) {
         return Object.assign({ id: uuid(), treino_id: tid, ordem: ordem, exercicio: nome, series: s, repeticoes: r,
@@ -337,10 +351,11 @@
       }
       var db = {
         senhas: {}, perfis: [
-          { id: admin, nome: 'Professor Demo', usuario: 'admin', email: 'admin@demo', papel: 'admin', telefone: '', nascimento: null, objetivo: '', observacoes: '', ativo: true, criado_em: diasAtras(90) },
-          { id: joao, nome: 'João Silva', usuario: 'joao', email: emailDoUsuario('joao'), papel: 'aluno', telefone: '(16) 99999-0001', nascimento: '1995-04-12', objetivo: 'Hipertrofia', observacoes: 'Dor leve no ombro direito: evitar desenvolvimento atrás da nuca.', ativo: true, criado_em: diasAtras(60) },
-          { id: maria, nome: 'Maria Souza', usuario: 'maria', email: emailDoUsuario('maria'), papel: 'aluno', telefone: '(16) 99999-0002', nascimento: '1990-09-30', objetivo: 'Emagrecimento', observacoes: '', ativo: true, criado_em: diasAtras(40) },
-          { id: carlos, nome: 'Carlos Lima', usuario: 'carlos', email: emailDoUsuario('carlos'), papel: 'aluno', telefone: '', nascimento: null, objetivo: 'Condicionamento', observacoes: '', ativo: true, criado_em: diasAtras(30) }
+          { id: admin, nome: 'Dono da Academia', usuario: 'admin', email: 'admin@demo', papel: 'admin', telefone: '', nascimento: null, objetivo: '', observacoes: '', ativo: true, criado_em: diasAtras(90), professor_id: null },
+          { id: carla, nome: 'Carla Mendes', usuario: 'carla', email: emailDoUsuario('carla'), papel: 'professor', telefone: '(16) 99999-0005', nascimento: null, objetivo: '', observacoes: '', ativo: true, criado_em: diasAtras(80), professor_id: null },
+          { id: joao, professor_id: admin, nome: 'João Silva', usuario: 'joao', email: emailDoUsuario('joao'), papel: 'aluno', telefone: '(16) 99999-0001', nascimento: '1995-04-12', objetivo: 'Hipertrofia', observacoes: 'Dor leve no ombro direito: evitar desenvolvimento atrás da nuca.', ativo: true, criado_em: diasAtras(60) },
+          { id: maria, professor_id: carla, nome: 'Maria Souza', usuario: 'maria', email: emailDoUsuario('maria'), papel: 'aluno', telefone: '(16) 99999-0002', nascimento: '1990-09-30', objetivo: 'Emagrecimento', observacoes: '', ativo: true, criado_em: diasAtras(40) },
+          { id: carlos, professor_id: admin, nome: 'Carlos Lima', usuario: 'carlos', email: emailDoUsuario('carlos'), papel: 'aluno', telefone: '', nascimento: null, objetivo: 'Condicionamento', observacoes: '', ativo: true, criado_em: diasAtras(30) }
         ],
         treinos: [
           { id: tA, aluno_id: joao, nome: 'A - Peito e Tríceps', descricao: 'Aquecer 10 min na esteira antes.', ordem: 1, ativo: true, criado_em: diasAtras(50), atualizado_em: diasAtras(10) },
@@ -373,9 +388,11 @@
           ['Panturrilha em pé', 'Pernas'], ['Desenvolvimento com halteres', 'Ombros'], ['Elevação lateral', 'Ombros'],
           ['Rosca direta', 'Bíceps'], ['Rosca martelo', 'Bíceps'], ['Tríceps corda', 'Tríceps'], ['Tríceps francês', 'Tríceps'],
           ['Prancha', 'Abdômen'], ['Abdominal supra', 'Abdômen']
-        ].map(function (p) { return { id: uuid(), nome: p[0], grupo: p[1], video_url: '', instrucoes: '', criado_em: agoraISO() }; }),
+        ].map(function (p) { return { id: uuid(), nome: p[0], grupo: p[1], video_url: '', instrucoes: '', criado_em: agoraISO(), dono_id: null }; })
+          .concat([{ id: uuid(), nome: 'Circuito funcional da Carla', grupo: 'Funcional', video_url: '', instrucoes: 'Exercício só da Carla', criado_em: agoraISO(), dono_id: carla }]),
         sessoes: [], mensagens: [], avaliacoes: [], notificacoes: [], configuracoes: {}, config_publica: {}
       };
+      db.senhas[carla] = 'demo';
       db.senhas[admin] = 'demo'; db.senhas[joao] = 'demo'; db.senhas[maria] = 'demo'; db.senhas[carlos] = 'demo';
       // Histórico de exemplo
       [[1, tA], [3, tB], [5, tC], [8, tA], [10, tB]].forEach(function (p) {
@@ -389,7 +406,8 @@
       });
       db.mensagens.push(
         { id: uuid(), aluno_id: joao, remetente_id: admin, texto: 'Fala João! Montei seu treino novo, qualquer dúvida me chama aqui.', criado_em: diasAtras(2, 9), lida_em: diasAtras(2, 10) },
-        { id: uuid(), aluno_id: joao, remetente_id: joao, texto: 'Valeu professor! Posso aumentar a carga do supino?', criado_em: diasAtras(1, 20), lida_em: null }
+        { id: uuid(), aluno_id: joao, remetente_id: joao, texto: 'Valeu professor! Posso aumentar a carga do supino?', criado_em: diasAtras(1, 20), lida_em: null },
+        { id: uuid(), aluno_id: maria, remetente_id: maria, texto: 'Carla, posso trocar a prancha por abdominal?', criado_em: diasAtras(1, 8), lida_em: null }
       );
       db.avaliacoes.push(
         { id: uuid(), aluno_id: joao, data: diasAtras(55).slice(0, 10), peso: 82.4, altura: 1.78, gordura: 21.5, cintura: 90, quadril: 100, peito: 101, braco: 35, coxa: 58, observacoes: 'Avaliação inicial', criado_em: diasAtras(55) },
@@ -411,9 +429,8 @@
     function emitir(ev) { ouvintes.forEach(function (fn) { try { fn(ev); } catch (e) { console.error(e); } }); }
     function visivel(tabela, r) {
       if (!perfil) return false;
-      if (perfil.papel === 'admin') return tabela !== 'notificacoes' || r.destinatario_id === perfil.id;
       if (tabela === 'notificacoes') return r.destinatario_id === perfil.id;
-      return r.aluno_id === perfil.id;
+      return podeVerAluno(r.aluno_id);
     }
     // Compara com a última "foto" e emite eventos como o tempo real do Supabase faria.
     function detectarMudancas(db) {
@@ -436,10 +453,25 @@
     function falha(msg) { return Promise.reject(new Error(msg)); }
     function copia(v) { return JSON.parse(JSON.stringify(v)); }
     function exigirAdmin() { if (!perfil || perfil.papel !== 'admin') throw new Error('Apenas o administrador.'); }
+    function ehEquipe() { return !!perfil && (perfil.papel === 'admin' || perfil.papel === 'professor'); }
+    function exigirEquipe() { if (!ehEquipe()) throw new Error('Apenas professores e administradores.'); }
+    // admin: todos; professor: só os alunos dele
+    function gerencia(alunoId) {
+      if (!perfil) return false;
+      if (perfil.papel === 'admin') return true;
+      if (perfil.papel !== 'professor') return false;
+      var a = perfilPorId(ler(), alunoId);
+      return !!a && a.papel === 'aluno' && a.professor_id === perfil.id;
+    }
+    function exigirGerencia(alunoId) { if (!gerencia(alunoId)) throw new Error('Sem permissão para este aluno.'); }
     function perfilPorId(db, id) { return db.perfis.filter(function (p) { return p.id === id; })[0]; }
-    function notificarAdmins(db, tipo, titulo, corpo, alunoId) {
+    function notificarEquipe(db, tipo, titulo, corpo, alunoId, soProfessor) {
+      var aluno = perfilPorId(db, alunoId) || {};
+      var prof = perfilPorId(db, aluno.professor_id);
+      var temProf = prof && prof.ativo;
       db.perfis.forEach(function (p) {
-        if (p.papel === 'admin' && p.ativo) db.notificacoes.push({ id: uuid(), destinatario_id: p.id, tipo: tipo, titulo: titulo, corpo: corpo, aluno_id: alunoId, lida: false, criado_em: agoraISO() });
+        var alvo = p.ativo && ((p.papel === 'admin' && !(soProfessor && temProf)) || p.id === aluno.professor_id);
+        if (alvo) db.notificacoes.push({ id: uuid(), destinatario_id: p.id, tipo: tipo, titulo: titulo, corpo: corpo, aluno_id: alunoId, lida: false, criado_em: agoraISO() });
       });
     }
     function notificarAluno(db, alunoId, tipo, titulo, corpo) {
@@ -455,7 +487,7 @@
         .sort(function (a, b) { return a.ordem - b.ordem; }).map(copia);
       return c;
     }
-    function podeVerAluno(alunoId) { return perfil && (perfil.papel === 'admin' || perfil.id === alunoId); }
+    function podeVerAluno(alunoId) { return !!perfil && (perfil.id === alunoId || gerencia(alunoId)); }
 
     // "envolve" executa a função com o banco e grava se ela mudou algo
     function exec(fn, mudou) {
@@ -510,23 +542,64 @@
 
       listarAlunos: function () {
         return exec(function (db) {
-          exigirAdmin();
-          return db.perfis.filter(function (p) { return p.papel === 'aluno'; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+          exigirEquipe();
+          return db.perfis.filter(function (p) { return p.papel === 'aluno' && gerencia(p.id); }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
         });
       },
       obterPerfil: function (id) {
-        return exec(function (db) { if (!podeVerAluno(id)) return null; return perfilPorId(db, id) || null; });
+        return exec(function (db) {
+          var eu = perfilPorId(db, perfil.id) || {};
+          if (!(podeVerAluno(id) || id === eu.professor_id)) return null;
+          return perfilPorId(db, id) || null;
+        });
+      },
+      listarProfessores: function () {
+        return exec(function (db) {
+          exigirAdmin();
+          return db.perfis.filter(function (p) { return p.papel === 'admin' || p.papel === 'professor'; })
+            .sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+        });
+      },
+      criarProfessor: function (d) {
+        return exec(function (db) {
+          exigirAdmin();
+          var u = String(d.usuario || '').trim().toLowerCase();
+          if (!/^[a-z0-9._-]{3,40}$/.test(u)) throw new Error('Usuário inválido.');
+          if (String(d.senha || '').length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+          if (!String(d.nome || '').trim()) throw new Error('Informe o nome.');
+          if (db.perfis.some(function (p) { return p.usuario === u; })) throw new Error('Já existe alguém com o usuário "' + u + '".');
+          var id = uuid();
+          db.perfis.push({ id: id, nome: d.nome.trim(), usuario: u, email: emailDoUsuario(u), papel: 'professor', telefone: d.telefone || '',
+            nascimento: null, objetivo: '', observacoes: '', ativo: true, criado_em: agoraISO(), professor_id: null });
+          db.senhas[id] = d.senha;
+          return id;
+        }, true);
+      },
+      excluirProfessor: function (id, destino) {
+        return exec(function (db) {
+          exigirAdmin();
+          var p = perfilPorId(db, id);
+          if (!p || p.papel !== 'professor') throw new Error('Professor não encontrado.');
+          destino = destino || perfil.id;
+          if (destino === id) throw new Error('Escolha outro professor para receber os alunos.');
+          db.perfis.forEach(function (a) { if (a.professor_id === id) a.professor_id = destino; });
+          db.biblioteca.forEach(function (b) { if (b.dono_id === id) b.dono_id = destino; });
+          db.perfis = db.perfis.filter(function (x) { return x.id !== id; });
+          db.notificacoes = db.notificacoes.filter(function (n) { return n.destinatario_id !== id; });
+          delete db.senhas[id];
+        }, true);
       },
       criarAluno: function (d) {
         return exec(function (db) {
-          exigirAdmin();
+          exigirEquipe();
           var u = String(d.usuario || '').trim().toLowerCase();
           if (!/^[a-z0-9._-]{3,40}$/.test(u)) throw new Error('Usuário inválido: use de 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado.');
           if (String(d.senha || '').length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
           if (!String(d.nome || '').trim()) throw new Error('Informe o nome do aluno.');
-          if (db.perfis.some(function (p) { return p.usuario === u; })) throw new Error('Já existe um aluno com o usuário "' + u + '".');
+          if (db.perfis.some(function (p) { return p.usuario === u; })) throw new Error('Já existe alguém com o usuário "' + u + '".');
           var id = uuid();
-          db.perfis.push({ id: id, nome: d.nome.trim(), usuario: u, email: emailDoUsuario(u), papel: 'aluno', telefone: d.telefone || '',
+          var prof = perfil.papel === 'admin' && d.professor_id ? d.professor_id : perfil.id;
+          db.perfis.push({ id: id, professor_id: prof, nome: d.nome.trim(), usuario: u, email: emailDoUsuario(u), papel: 'aluno', telefone: d.telefone || '',
             nascimento: d.nascimento || null, objetivo: d.objetivo || '', observacoes: d.observacoes || '', ativo: true, criado_em: agoraISO() });
           db.senhas[id] = d.senha;
           return id;
@@ -534,10 +607,14 @@
       },
       atualizarAluno: function (id, d) {
         return exec(function (db) {
-          exigirAdmin();
           var p = perfilPorId(db, id);
-          if (!p) throw new Error('Aluno não encontrado.');
-          ['nome', 'telefone', 'objetivo', 'observacoes', 'ativo', 'nascimento'].forEach(function (c) { if (c in d) p[c] = d[c]; });
+          if (!p) throw new Error('Cadastro não encontrado.');
+          if (p.papel === 'admin' && id !== perfil.id) throw new Error('Não é possível editar outro administrador.');
+          if (!(gerencia(id) || id === perfil.id)) throw new Error('Sem permissão.');
+          ['nome', 'telefone', 'objetivo', 'observacoes', 'nascimento'].forEach(function (c) { if (c in d) p[c] = d[c]; });
+          if ('ativo' in d && id !== perfil.id) p.ativo = d.ativo;
+          if (d.professor_id && perfil.papel === 'admin' && p.papel === 'aluno') p.professor_id = d.professor_id;
+          if (id === perfil.id) perfil.nome = p.nome;
           if (d.usuario) {
             var u = String(d.usuario).trim().toLowerCase();
             if (!/^[a-z0-9._-]{3,40}$/.test(u)) throw new Error('Usuário inválido.');
@@ -548,14 +625,14 @@
       },
       redefinirSenha: function (id, senha) {
         return exec(function (db) {
-          exigirAdmin();
+          if (!(gerencia(id) || id === perfil.id)) throw new Error('Sem permissão.');
           if (String(senha || '').length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
           db.senhas[id] = senha;
         }, true);
       },
       excluirAluno: function (id) {
         return exec(function (db) {
-          exigirAdmin();
+          exigirGerencia(id);
           var treinos = db.treinos.filter(function (t) { return t.aluno_id === id; }).map(function (t) { return t.id; });
           db.perfis = db.perfis.filter(function (p) { return p.id !== id; });
           db.treinos = db.treinos.filter(function (t) { return t.aluno_id !== id; });
@@ -571,7 +648,7 @@
           if (!podeVerAluno(alunoId)) return [];
           var aluno = perfilPorId(db, alunoId);
           return db.treinos.filter(function (t) {
-            return t.aluno_id === alunoId && (perfil.papel === 'admin' || (t.ativo && aluno && aluno.ativo));
+            return t.aluno_id === alunoId && (gerencia(alunoId) || (t.ativo && aluno && aluno.ativo));
           }).sort(function (a, b) { return a.ordem - b.ordem || a.criado_em.localeCompare(b.criado_em); })
             .map(function (t) { return treinoCompleto(db, t); });
         });
@@ -579,15 +656,15 @@
       obterTreino: function (id) {
         return exec(function (db) {
           var t = db.treinos.filter(function (x) { return x.id === id; })[0];
-          if (!t || !podeVerAluno(t.aluno_id) || (perfil.papel !== 'admin' && !t.ativo)) return null;
+          if (!t || !podeVerAluno(t.aluno_id) || (!gerencia(t.aluno_id) && !t.ativo)) return null;
           return treinoCompleto(db, t);
         });
       },
       salvarTreino: function (t) {
         return exec(function (db) {
-          exigirAdmin();
-          if (!String(t.nome || '').trim()) throw new Error('Informe o nome do treino.');
           var reg = t.id && db.treinos.filter(function (x) { return x.id === t.id; })[0];
+          exigirGerencia(reg ? reg.aluno_id : t.aluno_id);
+          if (!String(t.nome || '').trim()) throw new Error('Informe o nome do treino.');
           var novo = !reg;
           if (!reg) {
             reg = { id: uuid(), aluno_id: t.aluno_id, criado_em: agoraISO() };
@@ -609,7 +686,8 @@
       },
       excluirTreino: function (id) {
         return exec(function (db) {
-          exigirAdmin();
+          var t = db.treinos.filter(function (x) { return x.id === id; })[0];
+          exigirGerencia(t && t.aluno_id);
           db.treinos = db.treinos.filter(function (t) { return t.id !== id; });
           db.treino_exercicios = db.treino_exercicios.filter(function (e) { return e.treino_id !== id; });
           db.sessoes.forEach(function (s) { if (s.treino_id === id) s.treino_id = null; });
@@ -617,28 +695,34 @@
       },
       reordenarTreinos: function (ids) {
         return exec(function (db) {
-          exigirAdmin();
-          ids.forEach(function (id, i) { db.treinos.forEach(function (t) { if (t.id === id) t.ordem = i + 1; }); });
+          ids.forEach(function (id, i) { db.treinos.forEach(function (t) { if (t.id === id && gerencia(t.aluno_id)) t.ordem = i + 1; }); });
         }, true);
       },
 
       listarBiblioteca: function () {
         return exec(function (db) {
-          exigirAdmin();
-          return db.biblioteca.slice().sort(function (a, b) { return a.grupo.localeCompare(b.grupo) || a.nome.localeCompare(b.nome); });
+          exigirEquipe();
+          return db.biblioteca.filter(function (b) {
+            var dono = perfilPorId(db, b.dono_id);
+            return perfil.papel === 'admin' || !b.dono_id || b.dono_id === perfil.id || (dono && dono.papel === 'admin');
+          }).sort(function (a, b) { return a.grupo.localeCompare(b.grupo) || a.nome.localeCompare(b.nome); });
         });
       },
       salvarBiblioteca: function (item) {
         return exec(function (db) {
-          exigirAdmin();
+          exigirEquipe();
           if (!String(item.nome || '').trim()) throw new Error('Informe o nome do exercício.');
           var reg = item.id && db.biblioteca.filter(function (x) { return x.id === item.id; })[0];
-          if (!reg) { reg = { id: uuid(), criado_em: agoraISO() }; db.biblioteca.push(reg); }
+          if (reg && perfil.papel !== 'admin' && reg.dono_id !== perfil.id) throw new Error('Este exercício é da academia: só o administrador altera.');
+          if (!reg) { reg = { id: uuid(), criado_em: agoraISO(), dono_id: perfil.id }; db.biblioteca.push(reg); }
           reg.nome = item.nome.trim(); reg.grupo = item.grupo || ''; reg.video_url = item.video_url || ''; reg.instrucoes = item.instrucoes || '';
         }, true);
       },
       excluirBiblioteca: function (id) {
-        return exec(function (db) { exigirAdmin(); db.biblioteca = db.biblioteca.filter(function (x) { return x.id !== id; }); }, true);
+        return exec(function (db) {
+          exigirEquipe();
+          db.biblioteca = db.biblioteca.filter(function (x) { return x.id !== id || !(perfil.papel === 'admin' || x.dono_id === perfil.id); });
+        }, true);
       },
 
       iniciarSessao: function (treino) {
@@ -646,7 +730,7 @@
           var s = { id: uuid(), aluno_id: perfil.id, treino_id: treino.id, treino_nome: treino.nome, status: 'em_andamento',
             iniciado_em: agoraISO(), concluido_em: null, progresso: {}, esforco: null, comentario: '' };
           db.sessoes.push(s);
-          notificarAdmins(db, 'treino_iniciado', perfil.nome + ' começou um treino', treino.nome + ' · ' + hhmm(s.iniciado_em), perfil.id);
+          notificarEquipe(db, 'treino_iniciado', perfil.nome + ' começou um treino', treino.nome + ' · ' + hhmm(s.iniciado_em), perfil.id);
           return s;
         }, true);
       },
@@ -673,7 +757,7 @@
           if (s.status === 'concluido' && antes !== 'concluido') {
             var min = Math.max(1, Math.round((new Date(s.concluido_em) - new Date(s.iniciado_em)) / 60000));
             var nome = (perfilPorId(db, s.aluno_id) || {}).nome || 'Aluno';
-            notificarAdmins(db, 'treino_concluido', nome + ' concluiu o treino',
+            notificarEquipe(db, 'treino_concluido', nome + ' concluiu o treino',
               s.treino_nome + ' · ' + min + ' min' + (s.esforco ? ' · esforço ' + s.esforco + '/10' : '') + (s.comentario ? ' · "' + s.comentario.slice(0, 140) + '"' : ''), s.aluno_id);
           }
         }, true);
@@ -682,7 +766,7 @@
         f = f || {};
         return exec(function (db) {
           return db.sessoes.filter(function (s) {
-            if (perfil.papel !== 'admin' && s.aluno_id !== perfil.id) return false;
+            if (!podeVerAluno(s.aluno_id)) return false;
             if (f.alunoId && s.aluno_id !== f.alunoId) return false;
             if (f.desde && s.iniciado_em < f.desde) return false;
             if (f.status && s.status !== f.status) return false;
@@ -704,8 +788,8 @@
           if (!texto) throw new Error('Mensagem vazia.');
           var m = { id: uuid(), aluno_id: alunoId, remetente_id: perfil.id, texto: texto.slice(0, 4000), criado_em: agoraISO(), lida_em: null };
           db.mensagens.push(m);
-          if (perfil.id === alunoId) notificarAdmins(db, 'mensagem', 'Mensagem de ' + perfil.nome, texto.slice(0, 200), alunoId);
-          else notificarAluno(db, alunoId, 'mensagem', 'Nova mensagem do professor', texto.slice(0, 200));
+          if (perfil.id === alunoId) notificarEquipe(db, 'mensagem', 'Mensagem de ' + perfil.nome, texto.slice(0, 200), alunoId, true);
+          else notificarAluno(db, alunoId, 'mensagem', 'Nova mensagem de ' + perfil.nome, texto.slice(0, 200));
           return m;
         }, true);
       },
@@ -731,7 +815,8 @@
       },
       salvarAvaliacao: function (a) {
         return exec(function (db) {
-          exigirAdmin();
+          var antiga = a.id && db.avaliacoes.filter(function (x) { return x.id === a.id; })[0];
+          exigirGerencia(antiga ? antiga.aluno_id : a.aluno_id);
           var d = limparAvaliacao(a);
           var reg = a.id && db.avaliacoes.filter(function (x) { return x.id === a.id; })[0];
           if (!reg) { reg = { id: uuid(), aluno_id: a.aluno_id, criado_em: agoraISO() }; db.avaliacoes.push(reg); }
@@ -739,7 +824,9 @@
         }, true);
       },
       excluirAvaliacao: function (id) {
-        return exec(function (db) { exigirAdmin(); db.avaliacoes = db.avaliacoes.filter(function (x) { return x.id !== id; }); }, true);
+        return exec(function (db) {
+          db.avaliacoes = db.avaliacoes.filter(function (x) { return x.id !== id || !gerencia(x.aluno_id); });
+        }, true);
       },
 
       listarNotificacoes: function (limite) {

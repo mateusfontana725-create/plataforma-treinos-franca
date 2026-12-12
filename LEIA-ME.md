@@ -7,6 +7,17 @@ apenas o que é dela.
 - **Site:** arquivos estáticos (GitHub Pages ou qualquer hospedagem).
 - **Banco, login e tempo real:** [Supabase](https://supabase.com) (plano gratuito é suficiente).
 
+## Perfis de acesso
+
+| Perfil | Quem é | O que vê e faz |
+|---|---|---|
+| **Administrador** | O dono (o primeiro login criado no Supabase) | Tudo: todos os alunos e professores, cadastra e exclui professores, transfere alunos entre professores, configurações da academia e Telegram |
+| **Professor** | Cadastrado pelo administrador em **Professores** | Só os alunos dele: cadastra alunos, monta treinos, vê histórico, avaliações e conversa com eles. Tem a própria biblioteca de exercícios (e usa os da academia) |
+| **Aluno** | Cadastrado pelo professor ou pelo administrador | Só os próprios treinos, histórico, evolução e o chat com o professor dele |
+
+Quando um aluno começa ou termina um treino, o **professor dele e o administrador** são avisados.
+Mensagens do aluno vão para o professor dele.
+
 ## O que tem
 
 **Professor (administrador)**

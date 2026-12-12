@@ -383,11 +383,14 @@
    * ================================================================ */
   App.rota('/chat', function (el) {
     var p = eu();
-    var w = U.whatsLink(CFG.WHATSAPP_PROFESSOR);
-    el.innerHTML = '<div class="pagina"><div class="linha entre nowrap mb"><div class="linha nowrap">' + U.avatar(CFG.NOME_PROFESSOR || 'Professor') +
-      '<div><h2 style="margin:0">' + esc(CFG.NOME_PROFESSOR || 'Professor') + '</h2><div class="sub peq">Tire suas dúvidas por aqui</div></div></div>' +
-      (w ? '<a class="btn btn-peq" href="' + esc(w) + '" target="_blank" rel="noopener">' + ic('whats', 'p') + 'WhatsApp</a>' : '') + '</div><div id="chatBox"></div></div>';
-    return U.montarChat($('#chatBox', el), p.id, CFG.NOME_PROFESSOR || 'seu professor');
+    return (p.professor_id ? API.obterPerfil(p.professor_id).catch(function () { return null; }) : Promise.resolve(null)).then(function (prof) {
+      var nome = (prof && prof.nome) || CFG.NOME_PROFESSOR || 'Professor';
+      var w = U.whatsLink((prof && prof.telefone) || CFG.WHATSAPP_PROFESSOR);
+      el.innerHTML = '<div class="pagina"><div class="linha entre nowrap mb"><div class="linha nowrap">' + U.avatar(nome) +
+        '<div><h2 style="margin:0">' + esc(nome) + '</h2><div class="sub peq">Seu professor · tire suas dúvidas por aqui</div></div></div>' +
+        (w ? '<a class="btn btn-peq" href="' + esc(w) + '" target="_blank" rel="noopener">' + ic('whats', 'p') + 'WhatsApp</a>' : '') + '</div><div id="chatBox"></div></div>';
+      return U.montarChat($('#chatBox', el), p.id, nome.split(' ')[0]);
+    });
   }, AL);
 
   /* ================================================================
@@ -424,9 +427,9 @@
   App.rota('/perfil', function (el) {
     return API.obterPerfil(eu().id).then(function (p) {
       var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-      var admin = p.papel === 'admin';
+      var admin = p.papel !== 'aluno';
       el.innerHTML = '<div class="pagina"><div class="linha nowrap mb">' + U.avatar(p.nome, 'g') +
-        '<div><h1 style="margin:0">' + esc(p.nome) + '</h1><div class="sub">' + (admin ? 'Administrador · ' + esc(p.email || '') : 'Usuário: ' + esc(p.usuario)) + '</div></div></div>' +
+        '<div><h1 style="margin:0">' + esc(p.nome) + '</h1><div class="sub">' + (p.papel === 'admin' ? 'Administrador · ' + esc(p.email || '') : (p.papel === 'professor' ? 'Professor · ' : '') + 'Usuário: ' + esc(p.usuario)) + '</div></div></div>' +
         '<form class="card" id="formPerfil"><h3>Meus dados</h3><div class="campos resp">' +
           '<div class="inteiro"><label>Nome</label><input name="nome" required maxlength="120" value="' + esc(p.nome) + '"></div>' +
           '<div><label>Telefone / WhatsApp</label><input name="telefone" inputmode="tel" maxlength="30" value="' + esc(p.telefone) + '"></div>' +

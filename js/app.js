@@ -186,6 +186,9 @@
     rotas.push({ re: re, nomes: nomes, fn: fn, papel: papel });
   }
   function aoSair(fn) { limpezas.push(fn); }
+  function ehEquipe(p) { p = p || API.perfil(); return !!p && (p.papel === 'admin' || p.papel === 'professor'); }
+  // 'equipe' = admin ou professor
+  function temPapel(p, papel) { return papel === 'equipe' ? ehEquipe(p) : p.papel === papel; }
   function ir(caminho) { if (location.hash === '#' + caminho) navegar(); else location.hash = caminho; }
 
   function navegar() {
@@ -193,10 +196,10 @@
     if (!perfil) return telaLogin();
     limpezas.splice(0).forEach(function (f) { try { f(); } catch (e) { /* ignora */ } });
     var caminho = location.hash.replace(/^#/, '') || '/';
-    if (caminho === '/') { ir(perfil.papel === 'admin' ? '/painel' : '/inicio'); return; }
+    if (caminho === '/') { ir(ehEquipe(perfil) ? '/painel' : '/inicio'); return; }
     var alvo = null, params = {};
     rotas.some(function (r) {
-      if (r.papel && r.papel !== perfil.papel) return false;
+      if (r.papel && !temPapel(perfil, r.papel)) return false;
       var m = caminho.match(r.re);
       if (!m) return false;
       r.nomes.forEach(function (n, i) { params[n] = decodeURIComponent(m[i + 1]); });
@@ -226,7 +229,7 @@
         '<h1 class="centro">' + esc(CFG.NOME_ACADEMIA || 'Treinos') + '</h1>' +
         '<p class="sub centro">Entre com o usuário e a senha que você recebeu.</p>' +
         '<form class="card mt" id="formLogin" autocomplete="on">' +
-          '<label for="lUsuario">Usuário <span class="peq">(professor: seu e-mail)</span></label>' +
+          '<label for="lUsuario">Usuário <span class="peq">(ou e-mail, para o dono)</span></label>' +
           '<input id="lUsuario" name="usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="ex.: joao.silva">' +
           '<label for="lSenha">Senha</label>' +
           '<input id="lSenha" name="senha" type="password" autocomplete="current-password" required>' +
@@ -234,7 +237,7 @@
           '<div id="msgLogin"></div>' +
         '</form>' +
         (API.demo ? '<div class="msg msg-aviso"><b>Modo demonstração</b> (Supabase não configurado em js/config.js).<br>' +
-          'Professor: <b>admin</b> / <b>demo</b> · Aluno: <b>joao</b> / <b>demo</b><br>' +
+          'Dono: <b>admin</b> · Professora: <b>carla</b> · Aluno: <b>joao</b> (senha <b>demo</b> para todos)<br>' +
           '<span class="peq">Abra duas abas, uma de cada, para ver as notificações em tempo real.</span></div>' : '') +
         '<p class="sub centro peq mt">Esqueceu a senha? Fale com seu professor.</p>' +
       '</div></div>';
@@ -266,7 +269,13 @@
   function itensNav(p) {
     if (p.papel === 'admin') {
       return [
-        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Alunos'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
+        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Alunos'], ['/professores', 'usuario', 'Professores'],
+        ['/mensagens', 'chat', 'Mensagens', 'mensagens'], ['/biblioteca', 'livro', 'Exercícios']
+      ];
+    }
+    if (p.papel === 'professor') {
+      return [
+        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Meus alunos'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
         ['/biblioteca', 'livro', 'Exercícios'], ['/notificacoes', 'sino', 'Avisos', 'notificacoes']
       ];
     }
@@ -285,7 +294,7 @@
     $('#app').innerHTML =
       (API.demo ? '<div class="faixa-demo">Modo demonstração — os dados ficam só neste navegador</div>' : '') +
       '<header class="topo"><div class="topo-int">' +
-        '<div class="marca">' + nome + (p.papel === 'admin' ? '<small>ADMIN</small>' : '') + '</div>' +
+        '<div class="marca">' + nome + (p.papel === 'admin' ? '<small>ADMIN</small>' : p.papel === 'professor' ? '<small>PROFESSOR</small>' : '') + '</div>' +
         '<a class="btn-icone" href="#/notificacoes" aria-label="Notificações">' + ic('sino') + '<span class="contador oculto" data-cont="notificacoes"></span></a>' +
         '<button class="btn-icone" id="btnMenu" type="button" aria-label="Menu">' + ic('usuario') + '</button>' +
       '</div></header>' +
@@ -304,7 +313,7 @@
     $$('#nav a').forEach(function (a) {
       var r = a.dataset.rota;
       a.classList.toggle('ativo', caminho === r || caminho.indexOf(r + '/') === 0 ||
-        (r === '/alunos' && caminho.indexOf('/aluno/') === 0) || (r === '/inicio' && /^\/(treino|sessao)\//.test(caminho)));
+        (r === '/alunos' && caminho.indexOf('/aluno/') === 0) || (r === '/professores' && caminho.indexOf('/professor/') === 0) || (r === '/inicio' && /^\/(treino|sessao)\//.test(caminho)));
     });
   }
 
@@ -315,7 +324,7 @@
     var p = API.perfil();
     var m = document.createElement('div');
     m.className = 'menu-suspenso';
-    m.innerHTML = '<div class="info"><b>' + esc(p.nome) + '</b><div class="sub peq">' + (p.papel === 'admin' ? 'Administrador' : esc(p.usuario)) + '</div></div>' +
+    m.innerHTML = '<div class="info"><b>' + esc(p.nome) + '</b><div class="sub peq">' + ({ admin: 'Administrador', professor: 'Professor · ' + esc(p.usuario) }[p.papel] || esc(p.usuario)) + '</div></div>' +
       (p.papel === 'admin'
         ? '<a href="#/configuracoes">' + ic('engrenagem') + 'Configurações</a>' : '') +
       '<a href="#/perfil">' + ic('usuario') + 'Meu perfil</a>' +
@@ -417,7 +426,7 @@
 
   function linkDaNotificacao(n) {
     var p = API.perfil();
-    if (p.papel === 'admin') {
+    if (ehEquipe(p)) {
       if (n.tipo === 'mensagem' && n.aluno_id) return '/mensagens/' + n.aluno_id;
       if (n.aluno_id) return '/aluno/' + n.aluno_id + '/historico';
       return '/notificacoes';
@@ -471,7 +480,7 @@
         var p = API.perfil();
         el.innerHTML = '<div class="pagina">' +
           '<div class="cabecalho-pagina"><div><h1>Notificações</h1><p class="sub">' +
-            (p.papel === 'admin' ? 'Quem começou e terminou treino, e mensagens dos alunos.' : 'Avisos do seu professor.') + '</p></div>' +
+            (ehEquipe(p) ? 'Quem começou e terminou treino, e mensagens dos alunos.' : 'Avisos do seu professor.') + '</p></div>' +
             '<div class="btns">' +
               (novas.length ? '<button class="btn btn-peq" id="btnTodasLidas">' + ic('check', 'p') + 'Marcar todas como lidas</button>' : '') +
               (lista.length - novas.length ? '<button class="btn btn-peq btn-fantasma" id="btnLimpar">' + ic('lixo', 'p') + 'Limpar lidas</button>' : '') +
@@ -604,5 +613,5 @@
     toast: toast, erro: erro, modal: modal, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
     montarChat: montarChat, bip: bip, recontar: recontar
   };
-  window.App = { iniciar: iniciar, recarregarConfig: recarregarConfig, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };
+  window.App = { ehEquipe: ehEquipe, iniciar: iniciar, recarregarConfig: recarregarConfig, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };
 })();

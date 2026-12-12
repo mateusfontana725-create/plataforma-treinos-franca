@@ -5,7 +5,32 @@
   var API = window.API, U = window.UI, App = window.App;
   var CFG = window.CONFIG || {};
   var ic = U.ic, esc = U.esc, $ = U.$, $$ = U.$$;
-  var A = 'admin';
+  var A = 'equipe';          // admin ou professor
+  var SO_ADMIN = 'admin';
+
+  function ehAdmin() { var p = API.perfil(); return !!p && p.papel === 'admin'; }
+  // Lista de professores (só o admin precisa: para escolher/transferir/filtrar)
+  function carregarEquipe() { return ehAdmin() ? API.listarProfessores() : Promise.resolve(null); }
+  function nomeDe(lista, id) {
+    var x = (lista || []).filter(function (p) { return p.id === id; })[0];
+    return x ? x.nome : '';
+  }
+  function opcoesProfessor(profs, selecionado) {
+    return (profs || []).filter(function (p) { return p.ativo || p.id === selecionado; }).map(function (p) {
+      return '<option value="' + p.id + '"' + (p.id === selecionado ? ' selected' : '') + '>' + esc(p.nome) +
+        (p.papel === 'admin' ? ' (administrador)' : '') + '</option>';
+    }).join('');
+  }
+  var CHAVE_FILTRO = 'tf_filtro_professor';
+  function filtroProfessor(v) {
+    try { if (v !== undefined) sessionStorage.setItem(CHAVE_FILTRO, v); return sessionStorage.getItem(CHAVE_FILTRO) || ''; } catch (e) { return ''; }
+  }
+  function seletorFiltro(profs) {
+    if (!profs) return '';
+    var atual = filtroProfessor();
+    return '<select id="filtroProf" style="width:auto;min-height:38px;padding:6px 10px"><option value="">Todos os professores</option>' +
+      profs.map(function (p) { return '<option value="' + p.id + '"' + (p.id === atual ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select>';
+  }
 
   var ROTULOS = { series: 'Séries', repeticoes: 'Reps', carga: 'Carga', descanso: 'Descanso', metodo: 'Método' };
 
@@ -64,12 +89,15 @@
     function desenhar() {
       var semana = U.inicioDaSemana();
       var desde = new Date(); desde.setDate(desde.getDate() - 35);
-      return Promise.all([API.listarAlunos(), API.listarSessoes({ desde: desde.toISOString(), limite: 1000 }), API.listarSessoes({ limite: 1000 })])
+      return Promise.all([API.listarAlunos(), API.listarSessoes({ desde: desde.toISOString(), limite: 1000 }), API.listarSessoes({ limite: 1000 }), carregarEquipe()])
         .then(function (r) {
-          var alunos = r[0].filter(function (a) { return a.ativo; });
-          var sessoes = r[1], todas = r[2];
+          var profs = r[3], fp = profs ? filtroProfessor() : '';
+          if (fp) r[0] = r[0].filter(function (a) { return a.professor_id === fp; });
           var porId = {};
           r[0].forEach(function (a) { porId[a.id] = a; });
+          var doFiltro = function (s) { return !fp || porId[s.aluno_id]; };
+          var alunos = r[0].filter(function (a) { return a.ativo; });
+          var sessoes = r[1].filter(doFiltro), todas = r[2].filter(doFiltro);
           var hoje = U.chaveDia(new Date());
           var agora = sessoes.filter(treinandoAgora);
           var deHoje = sessoes.filter(function (s) { return U.chaveDia(s.iniciado_em) === hoje && s.status !== 'cancelado'; });
@@ -94,7 +122,7 @@
           el.innerHTML = '<div class="pagina">' +
             '<div class="cabecalho-pagina"><div><h1>Olá, ' + esc(API.perfil().nome.split(' ')[0]) + '</h1>' +
               '<p class="sub">' + new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) + '</p></div>' +
-              '<a class="btn btn-primario" href="#/alunos/novo">' + ic('mais', 'p') + 'Novo aluno</a></div>' +
+              '<div class="btns">' + seletorFiltro(profs) + '<a class="btn btn-primario" href="#/alunos/novo">' + ic('mais', 'p') + 'Novo aluno</a></div></div>' +
             '<div class="grade grade-4 mb">' +
               '<div class="stat ' + (agora.length ? 'destaque' : '') + '"><div class="valor">' + agora.length + '</div><div class="rotulo">Treinando agora</div></div>' +
               '<div class="stat"><div class="valor">' + deHoje.length + '</div><div class="rotulo">Treinos hoje</div></div>' +
@@ -145,6 +173,8 @@
                 '</div>' +
               '</div>' +
             '</div></div>';
+          var f = $('#filtroProf', el);
+          if (f) f.onchange = function () { filtroProfessor(f.value); desenhar(); };
         });
     }
     App.aoEvento(function (ev) { if (ev.tabela === 'sessoes') desenhar(); });
@@ -156,15 +186,17 @@
   /* ================================================================
    * Alunos
    * ================================================================ */
-  function formAluno(a) {
+  function formAluno(a, profs) {
     a = a || {};
     var novo = !a.id;
+    var profAtual = a.professor_id || (novo ? (filtroProfessor() || API.perfil().id) : '');
     return '<form class="campos resp">' +
       '<div class="inteiro"><label>Nome completo *</label><input name="nome" required maxlength="120" value="' + esc(a.nome) + '"></div>' +
       '<div><label>Usuário (login) *</label><input name="usuario" required autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" pattern="[a-z0-9._\\-]{3,40}" value="' + esc(a.usuario) + '" placeholder="joao.silva"></div>' +
       (novo ? '<div><label>Senha inicial *</label><div class="linha nowrap"><input name="senha" required minlength="6" value="' + gerarSenha() + '"><button type="button" class="btn btn-peq" data-gerar title="Gerar outra">↻</button></div></div>' : '<div></div>') +
       '<div><label>Telefone / WhatsApp</label><input name="telefone" inputmode="tel" maxlength="30" value="' + esc(a.telefone) + '" placeholder="(16) 99999-9999"></div>' +
       '<div><label>Data de nascimento</label><input name="nascimento" type="date" value="' + esc(a.nascimento || '') + '"></div>' +
+      (profs ? '<div class="inteiro"><label>Professor responsável</label><select name="professor_id">' + opcoesProfessor(profs, profAtual) + '</select></div>' : '') +
       '<div class="inteiro"><label>Objetivo</label><input name="objetivo" maxlength="200" value="' + esc(a.objetivo) + '" placeholder="Hipertrofia, emagrecimento, condicionamento..."></div>' +
       '<div class="inteiro"><label>Observações (lesões, restrições...) — o aluno também vê</label><textarea name="observacoes" maxlength="2000">' + esc(a.observacoes) + '</textarea></div>' +
       (novo ? '' : '<div class="inteiro"><label class="check"><input type="checkbox" name="ativo" ' + (a.ativo ? 'checked' : '') + '> Acesso ativo (desmarque para bloquear o login sem apagar nada)</label></div>') +
@@ -179,8 +211,8 @@
   }
 
   function novoAluno() {
-    return U.modal({
-      titulo: 'Novo aluno', html: formAluno(), aoAbrir: function (f) { ligarFormAluno(f, true); },
+    return carregarEquipe().then(function (profs) { return U.modal({
+      titulo: 'Novo aluno', html: formAluno(null, profs), aoAbrir: function (f) { ligarFormAluno(f, true); },
       botoes: [{ texto: 'Cancelar', valor: null }, {
         texto: 'Cadastrar aluno', classe: 'btn-primario', acao: function (f) {
           var v = U.valoresForm(f);
@@ -190,7 +222,7 @@
           return API.criarAluno(v).then(function (id) { return { id: id, v: v }; });
         }
       }]
-    }).then(function (r) {
+    }); }).then(function (r) {
       if (!r) return null;
       U.toast('Aluno cadastrado!', 'ok');
       return mostrarAcesso({ nome: r.v.nome, usuario: r.v.usuario, telefone: r.v.telefone }, r.v.senha).then(function () { return r.id; });
@@ -202,7 +234,9 @@
     var dados = null;
     function pintar() {
       var t = filtro.texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      var fp = dados.profs ? filtroProfessor() : '';
       var lista = dados.alunos.filter(function (a) {
+        if (fp && a.professor_id !== fp) return false;
         if (filtro.status === 'ativos' && !a.ativo) return false;
         if (filtro.status === 'inativos' && a.ativo) return false;
         if (!t) return true;
@@ -213,15 +247,16 @@
         var agora = dados.agora[a.id];
         return '<a class="item ' + (a.ativo ? '' : 'inativo') + '" href="#/aluno/' + a.id + '">' + U.avatar(a.nome) +
           '<div class="cresce"><div class="titulo trunc">' + esc(a.nome) + '</div>' +
-          '<div class="sub peq trunc">' + esc(a.usuario) + (a.objetivo ? ' · ' + esc(a.objetivo) : '') + ' · ' + (dados.qtd[a.id] || 0) + ' treino(s)</div></div>' +
+          '<div class="sub peq trunc">' + (dados.profs ? '<b style="color:var(--acento-2)">' + esc(nomeDe(dados.profs, a.professor_id) || 'Sem professor') + '</b> · ' : '') +
+          esc(a.usuario) + (a.objetivo ? ' · ' + esc(a.objetivo) : '') + ' · ' + (dados.qtd[a.id] || 0) + ' treino(s)</div></div>' +
           (agora ? '<span class="badge badge-ok"><span class="pulso"></span>Treinando</span>'
             : !a.ativo ? '<span class="badge badge-erro">Inativo</span>'
             : '<span class="sub peq">' + (ult ? U.relativo(ult) : 'sem treinos') + '</span>') +
           ic('direita', 'p chevron') + '</a>';
       }).join('') : U.vazio('alunos', dados.alunos.length ? 'Nenhum aluno encontrado.' : 'Nenhum aluno cadastrado ainda.');
     }
-    return Promise.all([API.listarAlunos(), API.listarSessoes({ limite: 1000 })]).then(function (r) {
-      dados = { alunos: r[0], ultimo: {}, agora: {}, qtd: {} };
+    return Promise.all([API.listarAlunos(), API.listarSessoes({ limite: 1000 }), carregarEquipe()]).then(function (r) {
+      dados = { alunos: r[0], ultimo: {}, agora: {}, qtd: {}, profs: r[2] };
       r[1].forEach(function (s) {
         if (s.status !== 'cancelado' && !dados.ultimo[s.aluno_id]) dados.ultimo[s.aluno_id] = s.iniciado_em;
         if (treinandoAgora(s)) dados.agora[s.aluno_id] = true;
@@ -230,14 +265,16 @@
     }).then(function () {
       var ativos = dados.alunos.filter(function (a) { return a.ativo; }).length;
       el.innerHTML = '<div class="pagina">' +
-        '<div class="cabecalho-pagina"><div><h1>Alunos</h1><p class="sub">' + ativos + ' ativo(s) · ' + (dados.alunos.length - ativos) + ' inativo(s)</p></div>' +
-        '<button class="btn btn-primario" id="btnNovo">' + ic('mais', 'p') + 'Novo aluno</button></div>' +
+        '<div class="cabecalho-pagina"><div><h1>' + (ehAdmin() ? 'Alunos' : 'Meus alunos') + '</h1><p class="sub">' + ativos + ' ativo(s) · ' + (dados.alunos.length - ativos) + ' inativo(s)</p></div>' +
+        '<div class="btns">' + seletorFiltro(dados.profs) + '<button class="btn btn-primario" id="btnNovo">' + ic('mais', 'p') + 'Novo aluno</button></div></div>' +
         '<div class="busca mb">' + ic('busca') + '<input id="busca" type="search" placeholder="Buscar por nome, usuário ou objetivo"></div>' +
         '<div class="abas">' + [['ativos', 'Ativos'], ['inativos', 'Inativos'], ['todos', 'Todos']].map(function (f) {
           return '<button class="aba ' + (f[0] === filtro.status ? 'ativa' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>';
         }).join('') + '</div>' +
         '<div class="lista" id="listaAlunos"></div></div>';
       $('#busca', el).oninput = function (e) { filtro.texto = e.target.value; pintar(); };
+      var fsel = $('#filtroProf', el);
+      if (fsel) fsel.onchange = function () { filtroProfessor(fsel.value); pintar(); };
       $$('[data-f]', el).forEach(function (b) {
         b.onclick = function () { filtro.status = b.dataset.f; $$('[data-f]', el).forEach(function (x) { x.classList.toggle('ativa', x === b); }); pintar(); };
       });
@@ -257,13 +294,15 @@
 
   function paginaAluno(el, params) {
     var aba = params.aba || 'treinos';
-    return API.obterPerfil(params.id).then(function (a) {
+    return Promise.all([API.obterPerfil(params.id), carregarEquipe()]).then(function (r) {
+      var a = r[0], profs = r[1];
       if (!a) throw new Error('Aluno não encontrado.');
       var w = U.whatsLink(a.telefone);
       el.innerHTML = '<div class="pagina">' +
         '<a class="voltar" href="#/alunos">' + ic('esquerda', 'p') + 'Alunos</a>' +
         '<div class="cabecalho-pagina"><div class="linha nowrap">' + U.avatar(a.nome, 'g') +
-          '<div class="cresce"><h1 class="trunc">' + esc(a.nome) + '</h1><div class="sub">' + esc(a.usuario) +
+          '<div class="cresce"><h1 class="trunc">' + esc(a.nome) + '</h1><div class="sub">' +
+          (profs ? 'Professor: <b>' + esc(nomeDe(profs, a.professor_id) || '—') + '</b> · ' : '') + esc(a.usuario) +
           (a.objetivo ? ' · ' + esc(a.objetivo) : '') + (a.ativo ? '' : ' · <span class="badge badge-erro">Inativo</span>') + '</div></div></div>' +
           '<div class="btns">' + (w ? '<a class="btn btn-peq" target="_blank" rel="noopener" href="' + esc(w) + '">' + ic('whats', 'p') + 'WhatsApp</a>' : '') +
           '<button class="btn btn-peq" id="btnAcesso">' + ic('chave', 'p') + 'Enviar acesso</button></div></div>' +
@@ -656,7 +695,10 @@
 
   /* ---------- Aba: dados e acesso ---------- */
   function abaDados(el, aluno) {
-    el.innerHTML = '<div class="card">' + formAluno(aluno) +
+    return carregarEquipe().then(function (profs) { montarAbaDados(el, aluno, profs); });
+  }
+  function montarAbaDados(el, aluno, profs) {
+    el.innerHTML = '<div class="card">' + formAluno(aluno, profs) +
       '<div class="btns mt"><button class="btn btn-primario" id="btnSalvarAluno">' + ic('check', 'p') + 'Salvar dados</button></div><div id="msgAluno"></div></div>' +
       '<div class="card"><h3>Acesso</h3><p class="sub">Usuário de login: <b>' + esc(aluno.usuario) + '</b>. A senha não fica visível; se o aluno esquecer, defina uma nova.</p>' +
         '<div class="btns"><button class="btn" id="btnSenha">' + ic('chave', 'p') + 'Redefinir senha</button>' +
@@ -670,6 +712,9 @@
       if (!v.nome) return U.toast('Informe o nome.', 'erro');
       if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) return U.toast('Usuário inválido (3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado).', 'erro');
       if (v.usuario === aluno.usuario) delete v.usuario;
+      if (v.professor_id && v.professor_id !== aluno.professor_id) {
+        if (!confirm('Transferir ' + aluno.nome + ' para ' + nomeDe(profs, v.professor_id) + '? O novo professor passa a ver treinos, histórico e mensagens.')) return;
+      }
       API.atualizarAluno(aluno.id, v).then(function () {
         U.toast('Dados salvos.', 'ok');
         App.navegar();
@@ -741,7 +786,7 @@
         $('#btnTodos', el).onclick = function () {
           var ativos = r[0].filter(function (a) { return a.ativo; });
           U.modal({
-            titulo: 'Mensagem para todos os alunos ativos',
+            titulo: ehAdmin() ? 'Mensagem para todos os alunos ativos' : 'Mensagem para todos os seus alunos',
             html: '<p class="sub">Vai para a conversa de cada um dos ' + ativos.length + ' aluno(s) ativos.</p><form><textarea name="t" maxlength="4000" placeholder="Ex.: Academia fechada no feriado..."></textarea></form>',
             botoes: [{ texto: 'Cancelar', valor: null }, {
               texto: 'Enviar', classe: 'btn-primario', acao: function (f) {
@@ -790,7 +835,9 @@
             var itens = grupos[g].filter(function (b) { return !t || b.nome.toLowerCase().indexOf(t) >= 0 || g.toLowerCase().indexOf(t) >= 0; });
             if (!itens.length) return '';
             return '<h3 class="mt">' + esc(g) + ' <span class="sub peq">(' + itens.length + ')</span></h3><div class="lista">' + itens.map(function (b) {
-              return '<button class="item" data-id="' + b.id + '"><div class="cresce"><div class="titulo trunc">' + esc(b.nome) + '</div>' +
+              var meu = ehAdmin() || b.dono_id === API.perfil().id;
+              return '<button class="item" data-id="' + b.id + '"><div class="cresce"><div class="titulo trunc">' + esc(b.nome) +
+                (meu ? '' : ' <span class="badge">Academia</span>') + '</div>' +
                 (b.instrucoes ? '<div class="sub peq trunc">' + esc(b.instrucoes) + '</div>' : '') + '</div>' +
                 (b.video_url ? ic('video', 'p') : '') + ic('editar', 'p chevron') + '</button>';
             }).join('') + '</div>';
@@ -803,6 +850,12 @@
         pintar();
         function editar(b) {
           b = b || {};
+          if (b.id && !ehAdmin() && b.dono_id !== API.perfil().id) {
+            return U.modal({ titulo: b.nome, html: '<p class="sub">' + esc(b.grupo) + '</p>' +
+              (b.instrucoes ? '<p>' + esc(b.instrucoes) + '</p>' : '') +
+              (U.urlSegura(b.video_url) ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(b.video_url) + '">' + ic('video', 'p') + 'Ver vídeo</a>' : '') +
+              '<p class="sub peq mt">Exercício da academia: você pode usar nos treinos, mas só o administrador altera.</p>' });
+          }
           var gruposLista = Object.keys(grupos).concat(['Peito', 'Costas', 'Pernas', 'Glúteos', 'Ombros', 'Bíceps', 'Tríceps', 'Abdômen', 'Cardio', 'Alongamento'])
             .filter(function (g, i, a) { return g !== 'Outros' && a.indexOf(g) === i; });
           U.modal({
@@ -843,7 +896,7 @@
         '<div class="card"><h3>Academia</h3><p class="sub">Aparece para todos: na tela de login, no topo do app e no chat do aluno.</p>' +
           '<form id="formAcademia" class="campos resp">' +
             '<div class="inteiro"><label>Nome da academia / marca</label><input name="nome_academia" maxlength="60" value="' + esc(pub.nome_academia || CFG.NOME_ACADEMIA || '') + '" placeholder="Treinos Franca"></div>' +
-            '<div><label>Nome do professor (no chat do aluno)</label><input name="nome_professor" maxlength="60" value="' + esc(pub.nome_professor || '') + '" placeholder="' + esc(API.perfil().nome) + '"></div>' +
+            '<div><label>Nome padrão do professor (aluno sem professor)</label><input name="nome_professor" maxlength="60" value="' + esc(pub.nome_professor || '') + '" placeholder="' + esc(API.perfil().nome) + '"></div>' +
             '<div><label>WhatsApp do professor</label><input name="whatsapp_professor" inputmode="tel" maxlength="30" value="' + esc(pub.whatsapp_professor || '') + '" placeholder="(16) 99999-9999"></div>' +
             '<div class="inteiro btns mt"><button class="btn btn-primario" type="submit">Salvar</button></div></form></div>' +
         '<div class="card"><h3>Meu perfil</h3><p class="sub">Seu nome, telefone e senha de acesso.</p><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
@@ -896,5 +949,125 @@
         });
       };
     });
-  }, A);
+  }, SO_ADMIN);
+
+  /* ================================================================
+   * Professores (só administrador)
+   * ================================================================ */
+  function formProfessor(p) {
+    p = p || {};
+    var novo = !p.id;
+    return '<form class="campos resp">' +
+      '<div class="inteiro"><label>Nome completo *</label><input name="nome" required maxlength="120" value="' + esc(p.nome) + '"></div>' +
+      '<div><label>Usuário (login) *</label><input name="usuario" required autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" value="' + esc(p.usuario) + '" placeholder="carla.mendes"></div>' +
+      (novo ? '<div><label>Senha inicial *</label><div class="linha nowrap"><input name="senha" required minlength="6" value="' + gerarSenha() + '"><button type="button" class="btn btn-peq" data-gerar title="Gerar outra">↻</button></div></div>' : '<div></div>') +
+      '<div class="inteiro"><label>Telefone / WhatsApp (aparece para os alunos dele)</label><input name="telefone" inputmode="tel" maxlength="30" value="' + esc(p.telefone) + '" placeholder="(16) 99999-9999"></div>' +
+      (novo ? '' : '<div class="inteiro"><label class="check"><input type="checkbox" name="ativo" ' + (p.ativo ? 'checked' : '') + '> Acesso ativo</label></div>') +
+      '</form>';
+  }
+
+  App.rota('/professores', function (el) {
+    function desenhar() {
+      return Promise.all([API.listarProfessores(), API.listarAlunos(), API.listarSessoes({ desde: new Date(Date.now() - 7 * 864e5).toISOString(), limite: 1000 })]).then(function (r) {
+        var profs = r[0], alunos = r[1], sessoes = r[2];
+        var qtd = {}, ativosSemana = {}, profDoAluno = {};
+        alunos.forEach(function (a) { profDoAluno[a.id] = a.professor_id; if (a.ativo) qtd[a.professor_id] = (qtd[a.professor_id] || 0) + 1; });
+        sessoes.forEach(function (s) { if (s.status === 'concluido') { var p = profDoAluno[s.aluno_id]; ativosSemana[p] = (ativosSemana[p] || 0) + 1; } });
+        var lista = profs.slice().sort(function (a, b) { return (a.papel === 'admin' ? 0 : 1) - (b.papel === 'admin' ? 0 : 1) || a.nome.localeCompare(b.nome); });
+        el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Professores</h1>' +
+          '<p class="sub">Cada professor vê só os alunos dele. Você (administrador) vê todos.</p></div>' +
+          '<button class="btn btn-primario" id="btnNovoProf">' + ic('mais', 'p') + 'Novo professor</button></div>' +
+          '<div class="lista">' + lista.map(function (p) {
+            var admin = p.papel === 'admin';
+            return '<button class="item ' + (p.ativo ? '' : 'inativo') + '" data-id="' + p.id + '">' + U.avatar(p.nome) +
+              '<div class="cresce"><div class="titulo trunc">' + esc(p.nome) + (admin ? ' <span class="badge badge-acento">Administrador</span>' : '') + '</div>' +
+              '<div class="sub peq trunc">' + (admin ? esc(p.email || '') : esc(p.usuario)) + ' · ' + (qtd[p.id] || 0) + ' aluno(s) ativo(s) · ' +
+              (ativosSemana[p.id] || 0) + ' treino(s) na semana</div></div>' +
+              (p.ativo ? '' : '<span class="badge badge-erro">Inativo</span>') + ic('direita', 'p chevron') + '</button>';
+          }).join('') + '</div></div>';
+        var porId = {};
+        profs.forEach(function (p) { porId[p.id] = p; });
+        $('#btnNovoProf', el).onclick = function () { novoProfessor().then(function (ok) { if (ok) desenhar(); }); };
+        $$('[data-id]', el).forEach(function (b) {
+          b.onclick = function () {
+            var p = porId[b.dataset.id];
+            if (p.papel === 'admin') { filtroProfessor(p.id); App.ir('/alunos'); return; }
+            abrirProfessor(p, profs, qtd[p.id] || 0).then(function (mudou) { if (mudou) desenhar(); });
+          };
+        });
+      });
+    }
+    return desenhar();
+  }, SO_ADMIN);
+
+  function novoProfessor() {
+    return U.modal({
+      titulo: 'Novo professor', html: formProfessor(), aoAbrir: function (f) { ligarFormAluno(f, true); },
+      botoes: [{ texto: 'Cancelar', valor: null }, {
+        texto: 'Cadastrar professor', classe: 'btn-primario', acao: function (f) {
+          var v = U.valoresForm(f);
+          if (!v.nome) throw new Error('Informe o nome.');
+          if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) throw new Error('Usuário: de 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado.');
+          if (v.senha.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+          return API.criarProfessor(v).then(function () { return v; });
+        }
+      }]
+    }).then(function (v) {
+      if (!v) return false;
+      U.toast('Professor cadastrado!', 'ok');
+      return mostrarAcesso({ nome: v.nome, usuario: v.usuario, telefone: v.telefone }, v.senha).then(function () { return true; });
+    });
+  }
+
+  function abrirProfessor(p, profs, nAlunos) {
+    var mudou = false;
+    return U.modal({
+      titulo: p.nome, html: formProfessor(p) +
+        '<div class="btns mt"><button type="button" class="btn btn-peq" data-alunos>' + ic('alunos', 'p') + 'Ver alunos (' + nAlunos + ')</button>' +
+        '<button type="button" class="btn btn-peq" data-acesso>' + ic('chave', 'p') + 'Enviar acesso</button>' +
+        '<button type="button" class="btn btn-peq" data-senha>' + ic('chave', 'p') + 'Redefinir senha</button>' +
+        '<button type="button" class="btn btn-peq btn-perigo" data-excluir>' + ic('lixo', 'p') + 'Excluir</button></div>',
+      aoAbrir: function (f) {
+        ligarFormAluno(f, false);
+        $('[data-alunos]', f).onclick = function () { filtroProfessor(p.id); $('[data-fechar]', f).click(); App.ir('/alunos'); };
+        $('[data-acesso]', f).onclick = function () { mostrarAcesso(p); };
+        $('[data-senha]', f).onclick = function () {
+          var s = prompt('Nova senha para ' + p.nome + ' (mínimo 6 caracteres):', gerarSenha());
+          if (!s) return;
+          if (s.length < 6) return U.toast('A senha precisa ter pelo menos 6 caracteres.', 'erro');
+          API.redefinirSenha(p.id, s).then(function () { mostrarAcesso(p, s); }).catch(U.erro);
+        };
+        $('[data-excluir]', f).onclick = function () {
+          var outros = profs.filter(function (x) { return x.id !== p.id && x.ativo; });
+          U.modal({
+            titulo: 'Excluir ' + p.nome,
+            html: '<p class="sub">O login do professor é apagado. Os <b>' + nAlunos + ' aluno(s)</b> e os exercícios dele passam para:</p>' +
+              '<form><select name="destino">' + opcoesProfessor(outros, API.perfil().id) + '</select>' +
+              '<label>Para confirmar, digite o usuário <b>' + esc(p.usuario) + '</b></label><input name="c" autocapitalize="none"></form>',
+            botoes: [{ texto: 'Cancelar', valor: null }, {
+              texto: 'Excluir professor', classe: 'btn-perigo', acao: function (m) {
+                var v = U.valoresForm(m);
+                if (v.c !== p.usuario) throw new Error('O usuário digitado não confere.');
+                return API.excluirProfessor(p.id, v.destino);
+              }
+            }]
+          }).then(function (ok) {
+            if (!ok) return;
+            mudou = true; U.toast('Professor excluído e alunos transferidos.', 'ok');
+            $('[data-fechar]', f).click();
+          });
+        };
+      },
+      botoes: [{ texto: 'Fechar', valor: null }, {
+        texto: 'Salvar', classe: 'btn-primario', acao: function (f) {
+          var v = U.valoresForm(f);
+          if (!v.nome) throw new Error('Informe o nome.');
+          if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) throw new Error('Usuário inválido.');
+          if (v.usuario === p.usuario) delete v.usuario;
+          return API.atualizarAluno(p.id, v).then(function () { U.toast('Professor atualizado.', 'ok'); });
+        }
+      }]
+    }).then(function (r) { return !!r || mudou; });
+  }
+
 })();
