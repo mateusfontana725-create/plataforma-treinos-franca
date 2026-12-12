@@ -155,16 +155,20 @@
           p_nascimento: d.nascimento || null, p_professor: d.professor_id || null
         }).then(ok);
       },
-      criarProfessor: function (d) {
-        return sb.rpc('admin_criar_professor', {
-          p_usuario: d.usuario, p_senha: d.senha, p_email: emailDoUsuario(d.usuario), p_nome: d.nome, p_telefone: d.telefone || ''
+      criarMembro: function (d) {
+        return sb.rpc('admin_criar_membro', {
+          p_usuario: d.usuario, p_senha: d.senha, p_email: emailDoUsuario(d.usuario), p_nome: d.nome,
+          p_telefone: d.telefone || '', p_papel: d.papel === 'admin' ? 'admin' : 'professor'
         }).then(ok);
+      },
+      alterarPapel: function (id, papel) {
+        return sb.rpc('admin_alterar_papel', { p_id: id, p_papel: papel }).then(ok);
       },
       listarProfessores: function () {
         return sb.from('perfis').select('*').in('papel', ['admin', 'professor']).order('nome').then(ok);
       },
-      excluirProfessor: function (id, destino) {
-        return sb.rpc('admin_excluir_professor', { p_prof: id, p_destino: destino || null }).then(ok);
+      excluirMembro: function (id, destino) {
+        return sb.rpc('admin_excluir_membro', { p_id: id, p_destino: destino || null }).then(ok);
       },
       atualizarAluno: function (id, d) {
         var campos = {};
@@ -213,6 +217,26 @@
         return Promise.all(ids.map(function (id, i) {
           return sb.from('treinos').update({ ordem: i + 1 }).eq('id', id).then(ok);
         }));
+      },
+
+      /* ---- Treinos prontos (modelos) ---- */
+      listarModelos: function () {
+        return sb.from('modelos_treino').select('*').order('categoria').order('nome').then(ok);
+      },
+      salvarModelo: function (m) {
+        var d = {
+          nome: String(m.nome || '').trim(), categoria: m.categoria || '', descricao: m.descricao || '', atualizado_em: new Date().toISOString(),
+          exercicios: (m.exercicios || []).map(function (e) { var o = {}; CAMPOS_EX.forEach(function (c) { if (e[c]) o[c] = String(e[c]); }); return o; })
+        };
+        if (!d.nome) return Promise.reject(new Error('Informe o nome do treino.'));
+        return (m.id ? sb.from('modelos_treino').update(d).eq('id', m.id).select('id') : sb.from('modelos_treino').insert(d).select('id'))
+          .then(ok).then(function (r) {
+            if (!r || !r.length) throw new Error('Sem permissão: este treino pronto é da academia, só o administrador altera.');
+            return r[0].id;
+          });
+      },
+      excluirModelo: function (id) {
+        return sb.from('modelos_treino').delete().eq('id', id).then(ok);
       },
 
       /* ---- Biblioteca ---- */
@@ -390,6 +414,16 @@
           ['Prancha', 'Abdômen'], ['Abdominal supra', 'Abdômen']
         ].map(function (p) { return { id: uuid(), nome: p[0], grupo: p[1], video_url: '', instrucoes: '', criado_em: agoraISO(), dono_id: null }; })
           .concat([{ id: uuid(), nome: 'Circuito funcional da Carla', grupo: 'Funcional', video_url: '', instrucoes: 'Exercício só da Carla', criado_em: agoraISO(), dono_id: carla }]),
+        modelos_treino: [
+          ['Full body - iniciante', 'Iniciante', [['Leg press 45°', '3', '12-15'], ['Supino reto com barra', '3', '12'], ['Puxada frontal', '3', '12'], ['Desenvolvimento com halteres', '3', '12'], ['Prancha', '3', '30s']]],
+          ['A - Peito, ombro e tríceps', 'Divisão ABC', [['Supino reto com barra', '4', '8-10'], ['Supino inclinado com halteres', '3', '10-12'], ['Elevação lateral', '3', '12-15'], ['Tríceps corda', '3', '12']]],
+          ['B - Costas e bíceps', 'Divisão ABC', [['Puxada frontal', '4', '10'], ['Remada baixa', '3', '10-12'], ['Rosca direta', '3', '12']]],
+          ['C - Pernas', 'Divisão ABC', [['Agachamento livre', '4', '8-10'], ['Leg press 45°', '4', '12'], ['Cadeira extensora', '3', '15'], ['Panturrilha em pé', '4', '20']]]
+        ].map(function (m) {
+          return { id: uuid(), dono_id: null, nome: m[0], categoria: m[1], descricao: '', criado_em: agoraISO(), atualizado_em: agoraISO(),
+            exercicios: m[2].map(function (e) { return { exercicio: e[0], series: e[1], repeticoes: e[2], descanso: '60s' }; }) };
+        }).concat([{ id: uuid(), dono_id: carla, nome: 'Funcional da Carla', categoria: 'Funcional', descricao: 'Circuito, 3 voltas', criado_em: agoraISO(), atualizado_em: agoraISO(),
+          exercicios: [{ exercicio: 'Agachamento com halter', series: '3', repeticoes: '15' }, { exercicio: 'Prancha', series: '3', repeticoes: '40s' }] }]),
         sessoes: [], mensagens: [], avaliacoes: [], notificacoes: [], configuracoes: {}, config_publica: {}
       };
       db.senhas[carla] = 'demo';
@@ -462,6 +496,12 @@
       if (perfil.papel !== 'professor') return false;
       var a = perfilPorId(ler(), alunoId);
       return !!a && a.papel === 'aluno' && a.professor_id === perfil.id;
+    }
+    // O dono é o primeiro administrador: só ele mesmo mexe no cadastro dele.
+    function eDono(db, id) {
+      var admins = db.perfis.filter(function (p) { return p.papel === 'admin'; })
+        .sort(function (a, b) { return a.criado_em.localeCompare(b.criado_em) || a.id.localeCompare(b.id); });
+      return !!admins[0] && admins[0].id === id;
     }
     function exigirGerencia(alunoId) { if (!gerencia(alunoId)) throw new Error('Sem permissão para este aluno.'); }
     function perfilPorId(db, id) { return db.perfis.filter(function (p) { return p.id === id; })[0]; }
@@ -560,30 +600,45 @@
             .sort(function (a, b) { return a.nome.localeCompare(b.nome); });
         });
       },
-      criarProfessor: function (d) {
+      criarMembro: function (d) {
         return exec(function (db) {
           exigirAdmin();
+          var papel = d.papel === 'admin' ? 'admin' : 'professor';
           var u = String(d.usuario || '').trim().toLowerCase();
           if (!/^[a-z0-9._-]{3,40}$/.test(u)) throw new Error('Usuário inválido.');
           if (String(d.senha || '').length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
           if (!String(d.nome || '').trim()) throw new Error('Informe o nome.');
           if (db.perfis.some(function (p) { return p.usuario === u; })) throw new Error('Já existe alguém com o usuário "' + u + '".');
           var id = uuid();
-          db.perfis.push({ id: id, nome: d.nome.trim(), usuario: u, email: emailDoUsuario(u), papel: 'professor', telefone: d.telefone || '',
+          db.perfis.push({ id: id, nome: d.nome.trim(), usuario: u, email: emailDoUsuario(u), papel: papel, telefone: d.telefone || '',
             nascimento: null, objetivo: '', observacoes: '', ativo: true, criado_em: agoraISO(), professor_id: null });
           db.senhas[id] = d.senha;
           return id;
         }, true);
       },
-      excluirProfessor: function (id, destino) {
+      alterarPapel: function (id, papel) {
         return exec(function (db) {
           exigirAdmin();
+          if (papel !== 'admin' && papel !== 'professor') throw new Error('Função inválida.');
+          if (id === perfil.id) throw new Error('Você não pode mudar a sua própria função.');
+          if (eDono(db, id)) throw new Error('A função do dono não pode ser alterada.');
           var p = perfilPorId(db, id);
-          if (!p || p.papel !== 'professor') throw new Error('Professor não encontrado.');
+          if (!p || p.papel === 'aluno') throw new Error('Só dá para mudar a função de administradores e professores.');
+          p.papel = papel;
+        }, true);
+      },
+      excluirMembro: function (id, destino) {
+        return exec(function (db) {
+          exigirAdmin();
+          if (id === perfil.id) throw new Error('Você não pode excluir a si mesmo.');
+          if (eDono(db, id)) throw new Error('O dono não pode ser excluído.');
+          var p = perfilPorId(db, id);
+          if (!p || p.papel === 'aluno') throw new Error('Pessoa da equipe não encontrada.');
           destino = destino || perfil.id;
-          if (destino === id) throw new Error('Escolha outro professor para receber os alunos.');
+          if (destino === id) throw new Error('Escolha outra pessoa da equipe para receber os alunos.');
           db.perfis.forEach(function (a) { if (a.professor_id === id) a.professor_id = destino; });
           db.biblioteca.forEach(function (b) { if (b.dono_id === id) b.dono_id = destino; });
+          (db.modelos_treino || []).forEach(function (m) { if (m.dono_id === id) m.dono_id = destino; });
           db.perfis = db.perfis.filter(function (x) { return x.id !== id; });
           db.notificacoes = db.notificacoes.filter(function (n) { return n.destinatario_id !== id; });
           delete db.senhas[id];
@@ -609,7 +664,7 @@
         return exec(function (db) {
           var p = perfilPorId(db, id);
           if (!p) throw new Error('Cadastro não encontrado.');
-          if (p.papel === 'admin' && id !== perfil.id) throw new Error('Não é possível editar outro administrador.');
+          if (eDono(db, id) && id !== perfil.id) throw new Error('Os dados do dono só podem ser alterados por ele.');
           if (!(gerencia(id) || id === perfil.id)) throw new Error('Sem permissão.');
           ['nome', 'telefone', 'objetivo', 'observacoes', 'nascimento'].forEach(function (c) { if (c in d) p[c] = d[c]; });
           if ('ativo' in d && id !== perfil.id) p.ativo = d.ativo;
@@ -626,6 +681,7 @@
       redefinirSenha: function (id, senha) {
         return exec(function (db) {
           if (!(gerencia(id) || id === perfil.id)) throw new Error('Sem permissão.');
+          if (eDono(db, id) && id !== perfil.id) throw new Error('Só o próprio dono pode trocar a senha dele.');
           if (String(senha || '').length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
           db.senhas[id] = senha;
         }, true);
@@ -696,6 +752,36 @@
       reordenarTreinos: function (ids) {
         return exec(function (db) {
           ids.forEach(function (id, i) { db.treinos.forEach(function (t) { if (t.id === id && gerencia(t.aluno_id)) t.ordem = i + 1; }); });
+        }, true);
+      },
+
+      listarModelos: function () {
+        return exec(function (db) {
+          exigirEquipe();
+          return (db.modelos_treino || []).filter(function (m) {
+            var dono = perfilPorId(db, m.dono_id);
+            return perfil.papel === 'admin' || !m.dono_id || m.dono_id === perfil.id || (dono && dono.papel === 'admin');
+          }).sort(function (a, b) { return a.categoria.localeCompare(b.categoria) || a.nome.localeCompare(b.nome); })
+            .map(function (m) { return JSON.parse(JSON.stringify(m)); });
+        });
+      },
+      salvarModelo: function (m) {
+        return exec(function (db) {
+          exigirEquipe();
+          if (!String(m.nome || '').trim()) throw new Error('Informe o nome do treino.');
+          db.modelos_treino = db.modelos_treino || [];
+          var reg = m.id && db.modelos_treino.filter(function (x) { return x.id === m.id; })[0];
+          if (reg && perfil.papel !== 'admin' && reg.dono_id !== perfil.id) throw new Error('Sem permissão: este treino pronto é da academia, só o administrador altera.');
+          if (!reg) { reg = { id: uuid(), criado_em: agoraISO(), dono_id: perfil.id }; db.modelos_treino.push(reg); }
+          reg.nome = m.nome.trim(); reg.categoria = m.categoria || ''; reg.descricao = m.descricao || ''; reg.atualizado_em = agoraISO();
+          reg.exercicios = (m.exercicios || []).map(function (e) { var o = {}; CAMPOS_EX.forEach(function (c) { if (e[c]) o[c] = String(e[c]); }); return o; });
+          return reg.id;
+        }, true);
+      },
+      excluirModelo: function (id) {
+        return exec(function (db) {
+          exigirEquipe();
+          db.modelos_treino = (db.modelos_treino || []).filter(function (x) { return x.id !== id || !(perfil.papel === 'admin' || x.dono_id === perfil.id); });
         }, true);
       },
 

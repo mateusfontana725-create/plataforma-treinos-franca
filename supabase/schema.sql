@@ -145,6 +145,19 @@ create index if not exists perfis_professor_idx on public.perfis (professor_id);
 -- exercício da biblioteca tem dono (professor). Sem dono = da academia (todos veem).
 alter table public.biblioteca add column if not exists dono_id uuid references public.perfis (id) on delete set null default auth.uid();
 
+-- Treinos prontos (modelos): o professor monta uma vez e aplica em quantos alunos quiser.
+-- Igual à biblioteca: cada professor tem os seus; os do administrador (ou sem dono) são da academia.
+create table if not exists public.modelos_treino (
+  id            uuid primary key default gen_random_uuid(),
+  dono_id       uuid references public.perfis (id) on delete set null default auth.uid(),
+  nome          text not null,
+  categoria     text not null default '',
+  descricao     text not null default '',
+  exercicios    jsonb not null default '[]'::jsonb,
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+
 
 -- ---------------------------------------------------------------------
 -- Funções auxiliares
@@ -179,6 +192,12 @@ $$;
 create or replace function public.meu_professor() returns uuid
 language sql stable security definer set search_path = public as $$
   select professor_id from public.perfis where id = auth.uid();
+$$;
+
+-- O dono é o primeiro administrador: ninguém mais pode rebaixar, desativar, excluir ou trocar a senha dele.
+create or replace function public.eh_dono(p uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p = (select id from public.perfis where papel = 'admin' order by criado_em, id limit 1);
 $$;
 
 create or replace function public.eh_perfil_admin(p uuid) returns boolean
@@ -301,18 +320,35 @@ begin
 end;
 $$;
 
--- Só o administrador cria professores.
-create or replace function public.admin_criar_professor(
-  p_usuario text, p_senha text, p_email text, p_nome text, p_telefone text default ''
+drop function if exists public.admin_criar_professor(text, text, text, text, text);
+-- Só o administrador cadastra membros da equipe: p_papel = 'professor' ou 'admin'.
+create or replace function public.admin_criar_membro(
+  p_usuario text, p_senha text, p_email text, p_nome text, p_telefone text default '', p_papel text default 'professor'
 ) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare
   v_id uuid;
 begin
-  if not public.eh_admin() then raise exception 'Apenas o administrador pode cadastrar professores.'; end if;
+  if not public.eh_admin() then raise exception 'Apenas o administrador pode cadastrar a equipe.'; end if;
+  if p_papel not in ('admin', 'professor') then raise exception 'Função inválida.'; end if;
   v_id := public._criar_login(p_usuario, p_senha, p_email, p_nome);
-  update public.perfis set papel = 'professor', professor_id = null, telefone = coalesce(p_telefone, '') where id = v_id;
+  update public.perfis set papel = p_papel, professor_id = null, telefone = coalesce(p_telefone, '') where id = v_id;
   return v_id;
+end;
+$$;
+
+-- Muda a função de alguém da equipe (administrador <-> professor).
+create or replace function public.admin_alterar_papel(p_id uuid, p_papel text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.eh_admin() then raise exception 'Apenas o administrador.'; end if;
+  if p_papel not in ('admin', 'professor') then raise exception 'Função inválida.'; end if;
+  if p_id = auth.uid() then raise exception 'Você não pode mudar a sua própria função.'; end if;
+  if public.eh_dono(p_id) then raise exception 'A função do dono não pode ser alterada.'; end if;
+  if not exists (select 1 from public.perfis where id = p_id and papel in ('admin', 'professor')) then
+    raise exception 'Só dá para mudar a função de administradores e professores.';
+  end if;
+  update public.perfis set papel = p_papel where id = p_id;
 end;
 $$;
 
@@ -321,8 +357,8 @@ language plpgsql security definer set search_path = public, extensions as $$
 begin
   if not (public.gerencia_aluno(p_aluno) or p_aluno = auth.uid()) then raise exception 'Sem permissão para alterar esta senha.'; end if;
   if length(coalesce(p_senha, '')) < 6 then raise exception 'A senha precisa ter pelo menos 6 caracteres.'; end if;
-  if exists (select 1 from public.perfis where id = p_aluno and papel = 'admin') and p_aluno <> auth.uid() then
-    raise exception 'Não é possível alterar a senha de outro administrador por aqui.';
+  if public.eh_dono(p_aluno) and p_aluno <> auth.uid() then
+    raise exception 'Só o próprio dono pode trocar a senha dele.';
   end if;
   update auth.users set encrypted_password = crypt(p_senha, gen_salt('bf')), updated_at = now() where id = p_aluno;
 end;
@@ -339,26 +375,30 @@ begin
 end;
 $$;
 
--- Exclui um professor e passa os alunos e exercícios dele para outro professor (ou para o admin).
-create or replace function public.admin_excluir_professor(p_prof uuid, p_destino uuid default null) returns void
+drop function if exists public.admin_excluir_professor(uuid, uuid);
+-- Exclui alguém da equipe e passa os alunos e exercícios dele para outra pessoa da equipe.
+create or replace function public.admin_excluir_membro(p_id uuid, p_destino uuid default null) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   v_dest uuid := coalesce(p_destino, auth.uid());
 begin
   if not public.eh_admin() then raise exception 'Apenas o administrador.'; end if;
-  if not exists (select 1 from public.perfis where id = p_prof and papel = 'professor') then
-    raise exception 'Professor não encontrado.';
+  if p_id = auth.uid() then raise exception 'Você não pode excluir a si mesmo.'; end if;
+  if public.eh_dono(p_id) then raise exception 'O dono não pode ser excluído.'; end if;
+  if not exists (select 1 from public.perfis where id = p_id and papel in ('admin', 'professor')) then
+    raise exception 'Pessoa da equipe não encontrada.';
   end if;
-  if v_dest = p_prof or not exists (select 1 from public.perfis where id = v_dest and papel in ('admin', 'professor')) then
-    raise exception 'Escolha outro professor para receber os alunos.';
+  if v_dest = p_id or not exists (select 1 from public.perfis where id = v_dest and papel in ('admin', 'professor')) then
+    raise exception 'Escolha outra pessoa da equipe para receber os alunos.';
   end if;
-  update public.perfis set professor_id = v_dest where professor_id = p_prof;
-  update public.biblioteca set dono_id = v_dest where dono_id = p_prof;
-  delete from auth.users where id = p_prof;
+  update public.perfis set professor_id = v_dest where professor_id = p_id;
+  update public.biblioteca set dono_id = v_dest where dono_id = p_id;
+  update public.modelos_treino set dono_id = v_dest where dono_id = p_id;
+  delete from auth.users where id = p_id;
 end;
 $$;
 
--- Edita dados de um aluno (admin ou o professor dele) ou de um professor (só admin).
+-- Edita dados de um aluno (admin ou o professor dele) ou de alguém da equipe (só admin; o dono só ele mesmo).
 -- p = { nome, telefone, nascimento, objetivo, observacoes, ativo, professor_id }  (só os que vierem)
 create or replace function public.editar_perfil(p_id uuid, p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
@@ -367,7 +407,7 @@ declare
 begin
   select * into v_alvo from public.perfis where id = p_id;
   if not found then raise exception 'Cadastro não encontrado.'; end if;
-  if v_alvo.papel = 'admin' and p_id <> auth.uid() then raise exception 'Não é possível editar outro administrador.'; end if;
+  if public.eh_dono(p_id) and p_id <> auth.uid() then raise exception 'Os dados do dono só podem ser alterados por ele.'; end if;
   if not (public.gerencia_aluno(p_id) or p_id = auth.uid()) then raise exception 'Sem permissão.'; end if;
   if p ? 'nome' and coalesce(trim(p ->> 'nome'), '') = '' then raise exception 'Informe o nome.'; end if;
 
@@ -401,8 +441,8 @@ begin
   if exists (select 1 from public.perfis where lower(usuario) = v_usuario and id <> p_aluno) then
     raise exception 'Já existe alguém com o usuário "%".', v_usuario;
   end if;
-  if exists (select 1 from public.perfis where id = p_aluno and papel = 'admin') then
-    raise exception 'O login do administrador é alterado no painel do Supabase.';
+  if public.eh_dono(p_aluno) then
+    raise exception 'O login do dono é alterado no painel do Supabase.';
   end if;
   update auth.users set email = v_email, updated_at = now() where id = p_aluno;
   update auth.identities set identity_data = identity_data || jsonb_build_object('email', v_email)
@@ -591,6 +631,7 @@ $$;
 
 alter table public.perfis            enable row level security;
 alter table public.biblioteca        enable row level security;
+alter table public.modelos_treino    enable row level security;
 alter table public.treinos           enable row level security;
 alter table public.treino_exercicios enable row level security;
 alter table public.sessoes           enable row level security;
@@ -604,17 +645,17 @@ do $$
 declare r record;
 begin
   for r in select policyname, tablename from pg_policies where schemaname = 'public'
-    and tablename in ('perfis','biblioteca','treinos','treino_exercicios','sessoes','mensagens','avaliacoes','notificacoes','configuracoes','config_publica')
+    and tablename in ('perfis','biblioteca','modelos_treino','treinos','treino_exercicios','sessoes','mensagens','avaliacoes','notificacoes','configuracoes','config_publica')
   loop
     execute format('drop policy %I on public.%I', r.policyname, r.tablename);
   end loop;
 end $$;
 
 -- perfis: cada um lê o seu; o aluno lê o do professor dele; professor lê os alunos dele; admin lê todos.
--- Alterações de cadastro passam pelas funções (editar_perfil, admin_*); admin também pode direto.
+-- Alterações de cadastro passam SEMPRE pelas funções (editar_perfil, atualizar_meu_perfil, admin_*),
+-- que conferem as regras (ex.: ninguém mexe no dono). Não há permissão de alterar a tabela direto.
 create policy perfis_ler on public.perfis for select
   using (id = auth.uid() or public.gerencia_aluno(id) or id = public.meu_professor() or public.eh_admin());
-create policy perfis_admin_editar on public.perfis for update using (public.eh_admin()) with check (public.eh_admin());
 
 -- biblioteca: cada professor vê os seus + os da academia (do admin ou sem dono); edita só os seus. Admin: tudo.
 create policy biblioteca_ler on public.biblioteca for select using (
@@ -625,6 +666,17 @@ create policy biblioteca_editar on public.biblioteca for update
   using (public.eh_admin() or (public.eh_equipe() and dono_id = auth.uid()))
   with check (public.eh_admin() or dono_id = auth.uid());
 create policy biblioteca_apagar on public.biblioteca for delete
+  using (public.eh_admin() or (public.eh_equipe() and dono_id = auth.uid()));
+
+-- treinos prontos: mesma regra da biblioteca
+create policy modelos_ler on public.modelos_treino for select using (
+  public.eh_equipe() and (public.eh_admin() or dono_id = auth.uid() or dono_id is null or public.eh_perfil_admin(dono_id))
+);
+create policy modelos_criar on public.modelos_treino for insert with check (public.eh_equipe() and dono_id = auth.uid());
+create policy modelos_editar on public.modelos_treino for update
+  using (public.eh_admin() or (public.eh_equipe() and dono_id = auth.uid()))
+  with check (public.eh_admin() or dono_id = auth.uid());
+create policy modelos_apagar on public.modelos_treino for delete
   using (public.eh_admin() or (public.eh_equipe() and dono_id = auth.uid()));
 
 -- treinos: professor/admin de quem é o aluno; aluno ativo lê os próprios treinos ativos
@@ -680,12 +732,14 @@ grant select on public.config_publica to anon, authenticated;
 revoke execute on function public._criar_login(text, text, text, text) from public, anon, authenticated;
 revoke execute on function public.notificar_equipe(text, text, text, uuid) from public, anon, authenticated;
 revoke execute on function public.admin_criar_aluno(text, text, text, text, text, text, text, date, uuid) from public, anon;
-revoke execute on function public.admin_criar_professor(text, text, text, text, text) from public, anon;
-revoke execute on function public.admin_excluir_professor(uuid, uuid) from public, anon;
+revoke execute on function public.admin_criar_membro(text, text, text, text, text, text) from public, anon;
+revoke execute on function public.admin_alterar_papel(uuid, text) from public, anon;
+revoke execute on function public.admin_excluir_membro(uuid, uuid) from public, anon;
 revoke execute on function public.editar_perfil(uuid, jsonb) from public, anon;
 grant execute on function public.admin_criar_aluno(text, text, text, text, text, text, text, date, uuid) to authenticated;
-grant execute on function public.admin_criar_professor(text, text, text, text, text) to authenticated;
-grant execute on function public.admin_excluir_professor(uuid, uuid) to authenticated;
+grant execute on function public.admin_criar_membro(text, text, text, text, text, text) to authenticated;
+grant execute on function public.admin_alterar_papel(uuid, text) to authenticated;
+grant execute on function public.admin_excluir_membro(uuid, uuid) to authenticated;
 grant execute on function public.editar_perfil(uuid, jsonb) to authenticated;
 revoke execute on function public.admin_redefinir_senha(uuid, text) from public, anon;
 revoke execute on function public.admin_excluir_aluno(uuid) from public, anon;
@@ -705,8 +759,10 @@ grant execute on function public.salvar_treino(jsonb) to authenticated;
 -- as tabelas automaticamente). Quem filtra O QUE cada um vê são as regras acima.
 -- ---------------------------------------------------------------------
 grant usage on schema public to anon, authenticated;
+grant select on public.perfis to authenticated;
+revoke insert, update, delete on public.perfis from authenticated, anon;
 grant select, insert, update, delete on
-  public.perfis, public.biblioteca, public.treinos, public.treino_exercicios, public.sessoes,
+  public.biblioteca, public.modelos_treino, public.treinos, public.treino_exercicios, public.sessoes,
   public.mensagens, public.avaliacoes, public.notificacoes, public.configuracoes, public.config_publica
   to authenticated;
 grant select on public.config_publica to anon;
@@ -716,6 +772,7 @@ grant execute on function public.eh_equipe() to authenticated;
 grant execute on function public.gerencia_aluno(uuid) to authenticated;
 grant execute on function public.meu_professor() to authenticated;
 grant execute on function public.eh_perfil_admin(uuid) to authenticated;
+grant execute on function public.eh_dono(uuid) to authenticated;
 grant execute on function public.marcar_mensagens_lidas(uuid) to authenticated;
 
 
@@ -731,4 +788,40 @@ begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;
   end loop;
+end $$;
+
+
+-- ---------------------------------------------------------------------
+-- Treinos prontos de exemplo (só entram se ainda não houver nenhum).
+-- São da academia: todos da equipe veem; o administrador pode editar ou apagar.
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if exists (select 1 from public.modelos_treino) then return; end if;
+  insert into public.modelos_treino (dono_id, nome, categoria, descricao, exercicios) values
+  (null, 'Full body - iniciante', 'Iniciante', 'Corpo todo, 2 a 3x por semana. Aquecer 5 min na esteira.',
+   '[{"exercicio":"Leg press 45°","series":"3","repeticoes":"12-15","descanso":"60s"},
+     {"exercicio":"Supino reto com barra","series":"3","repeticoes":"12","descanso":"60s"},
+     {"exercicio":"Puxada frontal","series":"3","repeticoes":"12","descanso":"60s"},
+     {"exercicio":"Desenvolvimento com halteres","series":"3","repeticoes":"12","descanso":"60s"},
+     {"exercicio":"Mesa flexora","series":"3","repeticoes":"12","descanso":"60s"},
+     {"exercicio":"Prancha","series":"3","repeticoes":"30s","descanso":"30s"}]'::jsonb),
+  (null, 'A - Peito, ombro e tríceps', 'Divisão ABC', '',
+   '[{"exercicio":"Supino reto com barra","series":"4","repeticoes":"8-10","descanso":"90s"},
+     {"exercicio":"Supino inclinado com halteres","series":"3","repeticoes":"10-12","descanso":"60s"},
+     {"exercicio":"Crucifixo na máquina","series":"3","repeticoes":"12","descanso":"60s"},
+     {"exercicio":"Elevação lateral","series":"3","repeticoes":"12-15","descanso":"45s"},
+     {"exercicio":"Tríceps corda","series":"3","repeticoes":"12","descanso":"45s"}]'::jsonb),
+  (null, 'B - Costas e bíceps', 'Divisão ABC', '',
+   '[{"exercicio":"Puxada frontal","series":"4","repeticoes":"10","descanso":"60s"},
+     {"exercicio":"Remada baixa","series":"3","repeticoes":"10-12","descanso":"60s"},
+     {"exercicio":"Remada curvada","series":"3","repeticoes":"10","descanso":"60s"},
+     {"exercicio":"Rosca direta","series":"3","repeticoes":"12","descanso":"45s"},
+     {"exercicio":"Rosca martelo","series":"3","repeticoes":"12","descanso":"45s"}]'::jsonb),
+  (null, 'C - Pernas', 'Divisão ABC', '',
+   '[{"exercicio":"Agachamento livre","series":"4","repeticoes":"8-10","descanso":"90s"},
+     {"exercicio":"Leg press 45°","series":"4","repeticoes":"12","descanso":"60s"},
+     {"exercicio":"Cadeira extensora","series":"3","repeticoes":"15","descanso":"45s"},
+     {"exercicio":"Mesa flexora","series":"3","repeticoes":"12","descanso":"45s"},
+     {"exercicio":"Panturrilha em pé","series":"4","repeticoes":"20","descanso":"30s"}]'::jsonb);
 end $$;

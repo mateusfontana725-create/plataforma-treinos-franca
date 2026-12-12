@@ -11,9 +11,17 @@ apenas o que é dela.
 
 | Perfil | Quem é | O que vê e faz |
 |---|---|---|
-| **Administrador** | O dono (o primeiro login criado no Supabase) | Tudo: todos os alunos e professores, cadastra e exclui professores, transfere alunos entre professores, configurações da academia e Telegram |
-| **Professor** | Cadastrado pelo administrador em **Professores** | Só os alunos dele: cadastra alunos, monta treinos, vê histórico, avaliações e conversa com eles. Tem a própria biblioteca de exercícios (e usa os da academia) |
+| **Administrador** | O dono (o primeiro login criado no Supabase) e quem ele promover | Tudo: todos os alunos e a equipe, cadastra pessoas escolhendo a função, muda a função (professor ↔ administrador), transfere alunos entre professores, configurações da academia e Telegram |
+| **Professor** | Cadastrado por um administrador em **Equipe** | Só os alunos dele: cadastra alunos, monta treinos, vê histórico, avaliações e conversa com eles. Tem os próprios exercícios e treinos prontos (e usa os da academia) |
 | **Aluno** | Cadastrado pelo professor ou pelo administrador | Só os próprios treinos, histórico, evolução e o chat com o professor dele |
+
+**Cadastrar pessoa** (em **Equipe**): escolha a função — Administrador, Professor ou Aluno.
+A tela **Equipe** lista administradores e professores (busca por nome, usuário, e-mail ou telefone;
+filtros por função e situação). A tela **Alunos** continua separada, com busca e filtros (professor,
+treinando agora, sem treinar há 7+ dias, sem treino montado, inativos).
+
+O **dono** (primeiro administrador) é protegido: outros administradores não conseguem alterar,
+rebaixar, trocar a senha nem excluir o dono.
 
 Quando um aluno começa ou termina um treino, o **professor dele e o administrador** são avisados.
 Mensagens do aluno vão para o professor dele.
@@ -28,6 +36,10 @@ Mensagens do aluno vão para o professor dele.
   opcionalmente, **Telegram** (chega mesmo com o app fechado).
 - Alunos: cadastrar (gera usuário e senha e já monta a mensagem para mandar pelo WhatsApp), editar,
   desativar/reativar acesso, redefinir senha, trocar usuário, excluir.
+- **Treinos prontos** (Biblioteca › Treinos prontos): monte modelos (ex.: Divisão ABC, Iniciante) e
+  aplique em vários alunos de uma vez. Cada aluno recebe uma **cópia**, que pode ser personalizada sem
+  mexer no modelo. Também dá para começar um treino novo a partir de um pronto, ou salvar o treino de
+  um aluno como pronto. Os do administrador são da academia (todos usam); os do professor são dele.
 - Treinos (fichas A, B, C...): criar, editar, duplicar, reordenar, ocultar, excluir, copiar para outro
   aluno ou importar de outro aluno, imprimir. Cada exercício tem séries, repetições, carga, descanso,
   método (drop-set, bi-set...), observação e link de vídeo.

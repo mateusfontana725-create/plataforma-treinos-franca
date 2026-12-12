@@ -239,8 +239,11 @@
         if (fp && a.professor_id !== fp) return false;
         if (filtro.status === 'ativos' && !a.ativo) return false;
         if (filtro.status === 'inativos' && a.ativo) return false;
+        if (filtro.status === 'treinando' && !dados.agora[a.id]) return false;
+        if (filtro.status === 'parados' && (!a.ativo || (dados.ultimo[a.id] && new Date(dados.ultimo[a.id]) > new Date(Date.now() - 7 * 864e5)))) return false;
+        if (filtro.status === 'semtreino' && (!a.ativo || dados.qtd[a.id])) return false;
         if (!t) return true;
-        return (a.nome + ' ' + a.usuario + ' ' + a.objetivo).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().indexOf(t) >= 0;
+        return (a.nome + ' ' + a.usuario + ' ' + a.objetivo + ' ' + (a.telefone || '') + ' ' + (a.telefone || '').replace(/\D/g, '') + ' ' + (a.email || '')).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().indexOf(t) >= 0;
       });
       $('#listaAlunos', el).innerHTML = lista.length ? lista.map(function (a) {
         var ult = dados.ultimo[a.id];
@@ -267,8 +270,8 @@
       el.innerHTML = '<div class="pagina">' +
         '<div class="cabecalho-pagina"><div><h1>' + (ehAdmin() ? 'Alunos' : 'Meus alunos') + '</h1><p class="sub">' + ativos + ' ativo(s) · ' + (dados.alunos.length - ativos) + ' inativo(s)</p></div>' +
         '<div class="btns">' + seletorFiltro(dados.profs) + '<button class="btn btn-primario" id="btnNovo">' + ic('mais', 'p') + 'Novo aluno</button></div></div>' +
-        '<div class="busca mb">' + ic('busca') + '<input id="busca" type="search" placeholder="Buscar por nome, usuário ou objetivo"></div>' +
-        '<div class="abas">' + [['ativos', 'Ativos'], ['inativos', 'Inativos'], ['todos', 'Todos']].map(function (f) {
+        '<div class="busca mb">' + ic('busca') + '<input id="busca" type="search" placeholder="Buscar por nome, usuário, telefone ou objetivo"></div>' +
+        '<div class="abas">' + [['ativos', 'Ativos'], ['treinando', 'Treinando agora'], ['parados', 'Sem treinar há 7+ dias'], ['semtreino', 'Sem treino montado'], ['inativos', 'Inativos'], ['todos', 'Todos']].map(function (f) {
           return '<button class="aba ' + (f[0] === filtro.status ? 'ativa' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>';
         }).join('') + '</div>' +
         '<div class="lista" id="listaAlunos"></div></div>';
@@ -323,6 +326,7 @@
   function abaTreinos(el, aluno) {
     return API.listarTreinos(aluno.id).then(function (treinos) {
       el.innerHTML = '<div class="btns mb"><a class="btn btn-primario" href="#/aluno/' + aluno.id + '/treino/novo">' + ic('mais', 'p') + 'Novo treino</a>' +
+        '<button class="btn" id="btnModelo">' + ic('livro', 'p') + 'Usar treino pronto</button>' +
         '<button class="btn" id="btnImportar">' + ic('copiar', 'p') + 'Copiar de outro aluno</button>' +
         (treinos.length ? '<button class="btn btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + 'Imprimir</button>' : '') + '</div>' +
         (treinos.length ? treinos.map(function (t, i) {
@@ -340,12 +344,13 @@
               '<a class="btn btn-peq btn-primario" href="#/aluno/' + aluno.id + '/treino/' + t.id + '">' + ic('editar', 'p') + 'Editar</a>' +
               '<button class="btn btn-peq" data-acao="duplicar" data-id="' + t.id + '">' + ic('copiar', 'p') + 'Duplicar</button>' +
               '<button class="btn btn-peq" data-acao="enviar" data-id="' + t.id + '">' + ic('alunos', 'p') + 'Copiar p/ aluno</button>' +
+              '<button class="btn btn-peq" data-acao="modelo" data-id="' + t.id + '">' + ic('livro', 'p') + 'Salvar como pronto</button>' +
               '<button class="btn btn-peq" data-acao="ativo" data-id="' + t.id + '">' + (t.ativo ? 'Ocultar' : 'Mostrar') + '</button>' +
               (i > 0 ? '<button class="btn btn-peq btn-fantasma" data-acao="subir" data-id="' + t.id + '" title="Mover para cima">' + ic('cima', 'p') + '</button>' : '') +
               (i < treinos.length - 1 ? '<button class="btn btn-peq btn-fantasma" data-acao="descer" data-id="' + t.id + '" title="Mover para baixo">' + ic('baixo', 'p') + '</button>' : '') +
               '<button class="btn btn-peq btn-perigo" data-acao="excluir" data-id="' + t.id + '">' + ic('lixo', 'p') + '</button>' +
             '</div></div>';
-        }).join('') : '<div class="card">' + U.vazio('haltere', 'Este aluno ainda não tem treinos. Crie o primeiro ou copie de outro aluno.') + '</div>');
+        }).join('') : '<div class="card">' + U.vazio('haltere', 'Este aluno ainda não tem treinos. Use um treino pronto, crie um personalizado ou copie de outro aluno.') + '</div>');
 
       var porId = {};
       treinos.forEach(function (t) { porId[t.id] = t; });
@@ -373,8 +378,10 @@
             return API.reordenarTreinos(ids).then(recarregar).catch(U.erro);
           }
           if (ac === 'enviar') return copiarParaAluno([t], aluno).then(function () { /* nada */ }).catch(U.erro);
+          if (ac === 'modelo') return salvarComoModelo(t).catch(U.erro);
         };
       });
+      $('#btnModelo', el).onclick = function () { usarModelos(aluno).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
       $('#btnImportar', el).onclick = function () { importarDeAluno(aluno).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
     });
   }
@@ -445,20 +452,56 @@
     });
   }
 
-  /* ---------- Editor de treino ---------- */
+  /* ---------- Editor de treino (do aluno ou treino pronto) ---------- */
   App.rota('/aluno/:id/treino/:tid', function (el, params) {
     var novo = params.tid === 'novo';
-    var alterado = false;
     return Promise.all([
       API.obterPerfil(params.id),
       novo ? Promise.resolve(null) : API.obterTreino(params.tid),
       API.listarBiblioteca(),
       API.listarTreinos(params.id)
     ]).then(function (r) {
-      var aluno = r[0], treino = r[1], bib = r[2], existentes = r[3];
+      var aluno = r[0], treino = r[1], existentes = r[3];
       if (!aluno) throw new Error('Aluno não encontrado.');
       if (!novo && !treino) throw new Error('Treino não encontrado.');
-      treino = treino || { aluno_id: aluno.id, nome: '', descricao: '', ativo: true, ordem: existentes.length + 1, exercicios: [{}] };
+      montarEditor(el, {
+        novo: novo, bib: r[2], aluno: aluno,
+        treino: treino || { aluno_id: aluno.id, nome: '', descricao: '', ativo: true, ordem: existentes.length + 1, exercicios: [{}] },
+        voltar: '#/aluno/' + aluno.id + '/treinos', voltarTexto: aluno.nome,
+        titulo: novo ? 'Novo treino' : 'Editar treino', sub: 'Para ' + esc(aluno.nome),
+        nomesUsados: existentes.filter(function (t) { return !treino || t.id !== treino.id; }).map(function (t) { return t.nome.toLowerCase(); }),
+        salvar: function (dados) {
+          dados.id = treino && treino.id; dados.aluno_id = aluno.id; dados.ordem = treino ? treino.ordem : existentes.length + 1;
+          return API.salvarTreino(dados).then(function () {
+            U.toast('Treino salvo! O aluno já pode ver.', 'ok');
+            App.ir('/aluno/' + aluno.id + '/treinos');
+          });
+        }
+      });
+    });
+  }, A);
+
+  function montarEditor(el, cfg) {
+    var treino = cfg.treino, bib = cfg.bib, alterado = false, modelo = !cfg.aluno;
+    if (cfg.novo && cfg.aluno) {
+      // sugere começar de um treino pronto
+      API.listarModelos().then(function (ms) {
+        var box = $('#usarModelo', el);
+        if (!box || !ms.length) return;
+        box.innerHTML = '<div class="card"><label>Começar de um treino pronto (opcional)</label><select id="selModelo"><option value="">Em branco</option>' +
+          ms.map(function (m, k) { return '<option value="' + k + '">' + esc((m.categoria ? m.categoria + ' · ' : '') + m.nome) + ' (' + m.exercicios.length + ' ex.)</option>'; }).join('') +
+          '</select><p class="sub peq">Carrega os exercícios aqui; depois é só ajustar para este aluno.</p></div>';
+        $('#selModelo', el).onchange = function (e) {
+          var m = ms[+e.target.value];
+          if (!m) return;
+          if (alterado && lerExercicios().some(function (x) { return x.exercicio; }) && !confirm('Substituir os exercícios já preenchidos pelos do treino pronto?')) { e.target.value = ''; return; }
+          if (!$('#tNome', el).value.trim()) $('#tNome', el).value = m.nome;
+          if (!$('#tDesc', el).value.trim()) $('#tDesc', el).value = m.descricao || '';
+          pintarExercicios(m.exercicios.length ? JSON.parse(JSON.stringify(m.exercicios)) : [{}]);
+          alterado = true;
+        };
+      });
+    }
       var bibPorNome = {};
       bib.forEach(function (b) { bibPorNome[b.nome.toLowerCase()] = b; });
 
@@ -494,21 +537,24 @@
       }
 
       el.innerHTML = '<div class="pagina">' +
-        '<a class="voltar" href="#/aluno/' + aluno.id + '/treinos">' + ic('esquerda', 'p') + esc(aluno.nome) + '</a>' +
-        '<h1>' + (novo ? 'Novo treino' : 'Editar treino') + '</h1><p class="sub mb">Para ' + esc(aluno.nome) + '</p>' +
+        '<a class="voltar" href="' + cfg.voltar + '">' + ic('esquerda', 'p') + esc(cfg.voltarTexto) + '</a>' +
+        '<h1>' + cfg.titulo + '</h1><p class="sub mb">' + cfg.sub + '</p>' +
+        '<div id="usarModelo"></div>' +
         '<datalist id="bibLista">' + bib.map(function (b) { return '<option value="' + esc(b.nome) + '">' + esc(b.grupo) + '</option>'; }).join('') + '</datalist>' +
         '<div class="card"><div class="campos resp">' +
           '<div class="inteiro"><label>Nome do treino *</label><input id="tNome" maxlength="120" value="' + esc(treino.nome) + '" placeholder="A - Peito e Tríceps"></div>' +
           '<div class="inteiro"><label>Orientações gerais</label><textarea id="tDesc" maxlength="2000" placeholder="Aquecimento, intervalo, cardio no final...">' + esc(treino.descricao) + '</textarea></div>' +
-          '<div class="inteiro"><label class="check"><input type="checkbox" id="tAtivo" ' + (treino.ativo !== false ? 'checked' : '') + '> Visível para o aluno</label></div>' +
+          (modelo ? '<div class="inteiro"><label>Categoria</label><input id="tCat" list="catLista" maxlength="60" value="' + esc(treino.categoria) + '" placeholder="Iniciante, Divisão ABC, Emagrecimento...">' +
+              '<datalist id="catLista">' + (cfg.categorias || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>'
+            : '<div class="inteiro"><label class="check"><input type="checkbox" id="tAtivo" ' + (treino.ativo !== false ? 'checked' : '') + '> Visível para o aluno</label></div>') +
         '</div></div>' +
         '<div class="linha entre mb"><h2 style="margin:0">Exercícios (<span id="qtdEx">0</span>)</h2>' +
           '<span class="sub peq">Comece a digitar para usar a biblioteca</span></div>' +
         '<div id="exs"></div>' +
         '<button type="button" class="btn btn-bloco" id="btnAddEx">' + ic('mais', 'p') + 'Adicionar exercício</button>' +
         '<div class="btns mt" style="position:sticky;bottom:calc(var(--nav-h) + 10px);background:var(--bg);padding:10px 0;z-index:5">' +
-          '<button class="btn btn-primario btn-grande cresce" id="btnSalvar">' + ic('check', 'p') + 'Salvar treino</button>' +
-          '<a class="btn btn-grande" href="#/aluno/' + aluno.id + '/treinos">Cancelar</a></div></div>';
+          '<button class="btn btn-primario btn-grande cresce" id="btnSalvar">' + ic('check', 'p') + (modelo ? 'Salvar treino pronto' : 'Salvar treino') + '</button>' +
+          '<a class="btn btn-grande" href="' + cfg.voltar + '">Cancelar</a></div></div>';
 
       pintarExercicios(treino.exercicios.length ? treino.exercicios : [{}]);
 
@@ -557,28 +603,26 @@
       $('#btnSalvar', el).onclick = function () {
         var btn = this;
         var dados = {
-          id: treino.id, aluno_id: aluno.id, ordem: treino.ordem,
-          nome: $('#tNome', el).value.trim(), descricao: $('#tDesc', el).value.trim(), ativo: $('#tAtivo', el).checked,
+          nome: $('#tNome', el).value.trim(), descricao: $('#tDesc', el).value.trim(),
           exercicios: lerExercicios().filter(function (x) { return x.exercicio; })
         };
+        if (modelo) dados.categoria = $('#tCat', el).value.trim(); else dados.ativo = $('#tAtivo', el).checked;
         if (!dados.nome) { U.toast('Dê um nome ao treino.', 'erro'); $('#tNome', el).focus(); return; }
         if (!dados.exercicios.length) { U.toast('Adicione pelo menos um exercício.', 'erro'); return; }
-        var repetido = existentes.some(function (t) { return t.id !== treino.id && t.nome.toLowerCase() === dados.nome.toLowerCase(); });
-        if (repetido) { U.toast('Este aluno já tem um treino com esse nome.', 'erro'); return; }
+        if ((cfg.nomesUsados || []).indexOf(dados.nome.toLowerCase()) >= 0) {
+          U.toast(modelo ? 'Já existe um treino pronto com esse nome.' : 'Este aluno já tem um treino com esse nome.', 'erro'); return;
+        }
         btn.disabled = true;
-        API.salvarTreino(dados).then(function () {
-          alterado = false;
-          U.toast('Treino salvo! O aluno já pode ver.', 'ok');
-          App.ir('/aluno/' + aluno.id + '/treinos');
-        }).catch(function (e) { btn.disabled = false; U.erro(e); });
+        alterado = false;
+        cfg.salvar(dados).catch(function (e) { btn.disabled = false; alterado = true; U.erro(e); });
       };
 
       function avisoSaida(e) { if (alterado) { e.preventDefault(); e.returnValue = ''; } }
       window.addEventListener('beforeunload', avisoSaida);
       App.aoSair(function () { window.removeEventListener('beforeunload', avisoSaida); });
-      if (novo) $('#tNome', el).focus();
-    });
-  }, A);
+      if (cfg.novo) $('#tNome', el).focus();
+  }
+
 
   /* ---------- Aba: histórico ---------- */
   function abaHistorico(el, aluno) {
@@ -816,13 +860,19 @@
   /* ================================================================
    * Biblioteca de exercícios
    * ================================================================ */
+  function abasBiblioteca(atual) {
+    return '<div class="abas mb">' + [['/modelos', 'Treinos prontos'], ['/biblioteca', 'Exercícios']].map(function (a) {
+      return '<a class="aba ' + (a[0] === atual ? 'ativa' : '') + '" href="#' + a[0] + '">' + a[1] + '</a>';
+    }).join('') + '</div>';
+  }
+
   App.rota('/biblioteca', function (el) {
     var busca = '';
     function desenhar() {
       return API.listarBiblioteca().then(function (lista) {
         var grupos = {};
         lista.forEach(function (b) { (grupos[b.grupo || 'Outros'] = grupos[b.grupo || 'Outros'] || []).push(b); });
-        el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Biblioteca de exercícios</h1>' +
+        el.innerHTML = '<div class="pagina">' + abasBiblioteca('/biblioteca') + '<div class="cabecalho-pagina"><div><h1>Biblioteca de exercícios</h1>' +
           '<p class="sub">Cadastre uma vez (com vídeo e dicas) e use em qualquer treino.</p></div>' +
           '<button class="btn btn-primario" id="btnNovoBib">' + ic('mais', 'p') + 'Novo exercício</button></div>' +
           '<div class="busca mb">' + ic('busca') + '<input id="buscaBib" type="search" placeholder="Buscar exercício" value="' + esc(busca) + '"></div>' +
@@ -883,6 +933,185 @@
       });
     }
     return desenhar();
+  }, A);
+
+  /* ================================================================
+   * Treinos prontos (modelos)
+   * ================================================================ */
+  function podeEditarModelo(m) { return ehAdmin() || m.dono_id === API.perfil().id; }
+
+  // Escolher aluno(s) e copiar o(s) treino(s) pronto(s) para eles.
+  function aplicarEmAlunos(modelos) {
+    return API.listarAlunos().then(function (alunos) {
+      alunos = alunos.filter(function (a) { return a.ativo; });
+      if (!alunos.length) throw new Error('Cadastre um aluno primeiro.');
+      return U.modal({
+        titulo: 'Aplicar em alunos',
+        html: '<p class="sub">Copiar <b>' + esc(modelos.map(function (m) { return m.nome; }).join(', ')) + '</b> para:</p>' +
+          '<div class="busca mb">' + ic('busca') + '<input id="buscaAplicar" type="search" placeholder="Filtrar alunos"></div>' +
+          '<form id="listaAplicar" style="max-height:45vh;overflow:auto">' + alunos.map(function (a) {
+            return '<label class="check" data-nome="' + esc(semAcento(a.nome + ' ' + a.usuario)) + '"><input type="checkbox" value="' + a.id + '"> ' + esc(a.nome) + '</label>';
+          }).join('') + '</form>' +
+          '<p class="sub peq mt">Cada aluno recebe uma cópia: depois dá para ajustar carga e exercícios só dele, sem mexer no treino pronto.</p>',
+        aoAbrir: function (m) {
+          $('#buscaAplicar', m).oninput = function (e) {
+            var t = semAcento(e.target.value);
+            $$('[data-nome]', m).forEach(function (l) { l.style.display = l.dataset.nome.indexOf(t) >= 0 ? '' : 'none'; });
+          };
+        },
+        botoes: [{ texto: 'Cancelar', valor: null }, {
+          texto: 'Aplicar', classe: 'btn-primario', acao: function (m) {
+            var ids = $$('#listaAplicar input', m).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+            if (!ids.length) throw new Error('Marque pelo menos um aluno.');
+            return ids.reduce(function (p, id) { return p.then(function () { return gravarCopias(modelos, id); }); }, Promise.resolve())
+              .then(function () { U.toast('Treino aplicado em ' + ids.length + ' aluno(s).', 'ok'); return ids.length; });
+          }
+        }]
+      });
+    });
+  }
+
+  // Na aba de treinos do aluno: escolher treinos prontos para ele.
+  function usarModelos(aluno) {
+    return API.listarModelos().then(function (ms) {
+      if (!ms.length) throw new Error('Ainda não há treinos prontos. Crie em Biblioteca › Treinos prontos.');
+      return U.modal({
+        titulo: 'Usar treino pronto',
+        html: '<p class="sub">Marque os treinos que vão para <b>' + esc(aluno.nome) + '</b>. Depois você ajusta o que quiser só para ele.</p>' +
+          '<form style="max-height:50vh;overflow:auto">' + ms.map(function (m, k) {
+            return '<label class="check"><input type="checkbox" data-k="' + k + '"> ' + esc(m.nome) +
+              ' <span class="sub peq">(' + (m.categoria ? esc(m.categoria) + ' · ' : '') + m.exercicios.length + ' ex.)</span></label>';
+          }).join('') + '</form>',
+        botoes: [{ texto: 'Cancelar', valor: null }, {
+          texto: 'Adicionar', classe: 'btn-primario', acao: function (f) {
+            var sel = $$('[data-k]', f).filter(function (c) { return c.checked; }).map(function (c) { return ms[+c.dataset.k]; });
+            if (!sel.length) throw new Error('Marque pelo menos um treino.');
+            return gravarCopias(sel, aluno.id).then(function (n) { U.toast(n + ' treino(s) adicionado(s).', 'ok'); return n; });
+          }
+        }]
+      });
+    });
+  }
+
+  // Na aba de treinos do aluno: guardar um treino como pronto.
+  function salvarComoModelo(t) {
+    return API.listarModelos().then(function (ms) {
+      var cats = ms.map(function (m) { return m.categoria; }).filter(function (c, i, a) { return c && a.indexOf(c) === i; });
+      return U.modal({
+        titulo: 'Salvar como treino pronto',
+        html: '<form><label>Nome</label><input name="nome" maxlength="120" value="' + esc(t.nome) + '">' +
+          '<label>Categoria</label><input name="categoria" list="catLista2" maxlength="60" placeholder="Iniciante, Divisão ABC...">' +
+          '<datalist id="catLista2">' + cats.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></form>' +
+          '<p class="sub peq">Os ' + t.exercicios.length + ' exercícios são copiados. As cargas também; se quiser, apague depois no treino pronto.</p>',
+        botoes: [{ texto: 'Cancelar', valor: null }, {
+          texto: 'Salvar', classe: 'btn-primario', acao: function (f) {
+            var v = U.valoresForm(f);
+            if (!v.nome) throw new Error('Informe o nome.');
+            if (ms.some(function (m) { return m.nome.toLowerCase() === v.nome.toLowerCase(); })) throw new Error('Já existe um treino pronto com esse nome.');
+            return API.salvarModelo({ nome: v.nome, categoria: v.categoria, descricao: t.descricao, exercicios: t.exercicios })
+              .then(function () { U.toast('Salvo em Treinos prontos.', 'ok'); });
+          }
+        }]
+      });
+    });
+  }
+
+  App.rota('/modelos', function (el) {
+    var filtro = { texto: '', cat: '', dono: 'todos' };
+    return Promise.all([API.listarModelos(), carregarEquipe()]).then(function (r) {
+      var ms = r[0], equipe = r[1] || [], eu = API.perfil().id;
+      function ehPerfilAdm(id) { return equipe.some(function (p) { return p.id === id && p.papel === 'admin'; }); }
+      var cats = ms.map(function (m) { return m.categoria || 'Sem categoria'; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).sort();
+      el.innerHTML = '<div class="pagina">' + abasBiblioteca('/modelos') +
+        '<div class="cabecalho-pagina"><div><h1>Treinos prontos</h1>' +
+        '<p class="sub">Monte uma vez e aplique em vários alunos. Cada aluno recebe uma cópia que você pode personalizar.</p></div>' +
+        '<a class="btn btn-primario" href="#/modelos/novo">' + ic('mais', 'p') + 'Novo treino pronto</a></div>' +
+        '<div class="busca mb">' + ic('busca') + '<input id="buscaMod" type="search" placeholder="Buscar por nome ou exercício"></div>' +
+        '<div class="btns mb"><select id="catMod" style="width:auto"><option value="">Todas as categorias</option>' +
+          cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select>' +
+          (ehAdmin() ? '' : '<select id="donoMod" style="width:auto"><option value="todos">Meus e da academia</option><option value="meus">Só os meus</option><option value="academia">Só da academia</option></select>') +
+        '</div><div id="listaMod"></div></div>';
+      function pintar() {
+        var t = semAcento(filtro.texto);
+        var lista = ms.filter(function (m) {
+          if (filtro.cat && (m.categoria || 'Sem categoria') !== filtro.cat) return false;
+          if (filtro.dono === 'meus' && m.dono_id !== eu) return false;
+          if (filtro.dono === 'academia' && m.dono_id === eu) return false;
+          return !t || semAcento(m.nome + ' ' + m.categoria + ' ' + m.exercicios.map(function (e) { return e.exercicio; }).join(' ')).indexOf(t) >= 0;
+        });
+        var grupos = {};
+        lista.forEach(function (m) { (grupos[m.categoria || 'Sem categoria'] = grupos[m.categoria || 'Sem categoria'] || []).push(m); });
+        $('#listaMod', el).innerHTML = Object.keys(grupos).sort().map(function (g) {
+          return '<h3 class="mt">' + esc(g) + ' <span class="sub peq">(' + grupos[g].length + ')</span></h3>' + grupos[g].map(function (m) {
+            var meu = podeEditarModelo(m);
+            return '<div class="card"><div class="linha entre"><h3 style="margin:0">' + esc(m.nome) +
+              (m.dono_id === eu ? '' : '<span class="badge">' + (m.dono_id && nomeDe(equipe, m.dono_id) && !ehPerfilAdm(m.dono_id) ? 'De ' + esc(nomeDe(equipe, m.dono_id)) : 'Academia') + '</span>') +
+              '</h3><span class="sub peq">' + m.exercicios.length + ' exercício(s)</span></div>' +
+              (m.descricao ? '<p class="sub">' + esc(m.descricao) + '</p>' : '') +
+              '<p class="sub peq" style="margin:6px 0 10px">' + esc(m.exercicios.map(function (e) { return e.exercicio; }).join(' · ')) + '</p>' +
+              '<div class="btns"><button class="btn btn-peq btn-primario" data-aplicar="' + m.id + '">' + ic('alunos', 'p') + 'Aplicar em alunos</button>' +
+              '<a class="btn btn-peq" href="#/modelos/' + m.id + '">' + ic(meu ? 'editar' : 'livro', 'p') + (meu ? 'Editar' : 'Ver') + '</a>' +
+              '<button class="btn btn-peq" data-dup="' + m.id + '">' + ic('copiar', 'p') + 'Duplicar</button>' +
+              (meu ? '<button class="btn btn-peq btn-perigo" data-del="' + m.id + '">' + ic('lixo', 'p') + '</button>' : '') +
+              '</div></div>';
+          }).join('');
+        }).join('') || U.vazio('haltere', ms.length ? 'Nenhum treino pronto com esses filtros.' : 'Nenhum treino pronto ainda. Crie o primeiro!');
+      }
+      var porId = {};
+      ms.forEach(function (m) { porId[m.id] = m; });
+      $('#buscaMod', el).oninput = function (e) { filtro.texto = e.target.value; pintar(); };
+      $('#catMod', el).onchange = function (e) { filtro.cat = e.target.value; pintar(); };
+      if ($('#donoMod', el)) $('#donoMod', el).onchange = function (e) { filtro.dono = e.target.value; pintar(); };
+      $('#listaMod', el).onclick = function (e) {
+        var b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.aplicar) aplicarEmAlunos([porId[b.dataset.aplicar]]).catch(U.erro);
+        if (b.dataset.dup) {
+          var c = JSON.parse(JSON.stringify(porId[b.dataset.dup])); delete c.id;
+          var nomes = ms.map(function (m) { return m.nome.toLowerCase(); });
+          while (nomes.indexOf(c.nome.toLowerCase()) >= 0) c.nome += ' (cópia)';
+          API.salvarModelo(c).then(function (id) { U.toast('Duplicado. Agora é seu: ajuste à vontade.', 'ok'); App.ir('/modelos/' + id); }).catch(U.erro);
+        }
+        if (b.dataset.del) {
+          var m = porId[b.dataset.del];
+          U.confirmar('Excluir treino pronto', 'Excluir <b>' + esc(m.nome) + '</b>? Os alunos que já receberam continuam com o treino deles.', 'Excluir', true)
+            .then(function (ok) { if (ok) return API.excluirModelo(m.id).then(function () { App.navegar(); }); }).catch(U.erro);
+        }
+      };
+      pintar();
+    });
+  }, A);
+
+  App.rota('/modelos/:mid', function (el, params) {
+    var novo = params.mid === 'novo';
+    return Promise.all([API.listarModelos(), API.listarBiblioteca()]).then(function (r) {
+      var ms = r[0];
+      var m = novo ? { nome: '', categoria: '', descricao: '', exercicios: [{}] } : ms.filter(function (x) { return x.id === params.mid; })[0];
+      if (!m) throw new Error('Treino pronto não encontrado.');
+      if (!novo && !podeEditarModelo(m)) {
+        el.innerHTML = '<div class="pagina"><a class="voltar" href="#/modelos">' + ic('esquerda', 'p') + 'Treinos prontos</a>' +
+          '<h1>' + esc(m.nome) + '</h1><p class="sub">' + esc(m.categoria) + ' · treino da academia (só o administrador altera). Use "Duplicar" para ter uma versão sua.</p>' +
+          (m.descricao ? '<p>' + esc(m.descricao) + '</p>' : '') +
+          '<div class="card"><ol style="padding-left:22px;margin:0">' + m.exercicios.map(function (e) {
+            return '<li>' + esc(e.exercicio) + ' <span class="sub">' + esc([e.series && e.repeticoes ? e.series + 'x' + e.repeticoes : e.series || e.repeticoes, e.carga, e.descanso].filter(Boolean).join(' · ')) + '</span></li>';
+          }).join('') + '</ol></div>' +
+          '<button class="btn btn-primario mt" id="btnAplicar">' + ic('alunos', 'p') + 'Aplicar em alunos</button></div>';
+        $('#btnAplicar', el).onclick = function () { aplicarEmAlunos([m]).catch(U.erro); };
+        return;
+      }
+      montarEditor(el, {
+        novo: novo, bib: r[1], treino: m,
+        voltar: '#/modelos', voltarTexto: 'Treinos prontos',
+        titulo: novo ? 'Novo treino pronto' : 'Editar treino pronto',
+        sub: 'Modelo para aplicar em vários alunos. Quem já recebeu não muda ao editar aqui.',
+        categorias: ms.map(function (x) { return x.categoria; }).filter(function (c, i, a) { return c && a.indexOf(c) === i; }),
+        nomesUsados: ms.filter(function (x) { return x.id !== m.id; }).map(function (x) { return x.nome.toLowerCase(); }),
+        salvar: function (dados) {
+          dados.id = m.id;
+          return API.salvarModelo(dados).then(function () { U.toast('Treino pronto salvo.', 'ok'); App.ir('/modelos'); });
+        }
+      });
+    });
   }, A);
 
   /* ================================================================
@@ -952,83 +1181,160 @@
   }, SO_ADMIN);
 
   /* ================================================================
-   * Professores (só administrador)
+   * Equipe: administradores e professores (só administrador)
    * ================================================================ */
-  function formProfessor(p) {
+  var FUNCOES = { admin: 'Administrador', professor: 'Professor', aluno: 'Aluno' };
+  function idDoDono(equipe) {
+    var admins = equipe.filter(function (p) { return p.papel === 'admin'; })
+      .sort(function (a, b) { return String(a.criado_em).localeCompare(String(b.criado_em)) || a.id.localeCompare(b.id); });
+    return admins[0] ? admins[0].id : null;
+  }
+  function semAcento(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+
+  function formMembro(p, papel) {
     p = p || {};
     var novo = !p.id;
     return '<form class="campos resp">' +
       '<div class="inteiro"><label>Nome completo *</label><input name="nome" required maxlength="120" value="' + esc(p.nome) + '"></div>' +
       '<div><label>Usuário (login) *</label><input name="usuario" required autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" value="' + esc(p.usuario) + '" placeholder="carla.mendes"></div>' +
       (novo ? '<div><label>Senha inicial *</label><div class="linha nowrap"><input name="senha" required minlength="6" value="' + gerarSenha() + '"><button type="button" class="btn btn-peq" data-gerar title="Gerar outra">↻</button></div></div>' : '<div></div>') +
-      '<div class="inteiro"><label>Telefone / WhatsApp (aparece para os alunos dele)</label><input name="telefone" inputmode="tel" maxlength="30" value="' + esc(p.telefone) + '" placeholder="(16) 99999-9999"></div>' +
+      '<div class="inteiro"><label>Telefone / WhatsApp' + (papel === 'professor' ? ' (aparece para os alunos dele)' : '') + '</label><input name="telefone" inputmode="tel" maxlength="30" value="' + esc(p.telefone) + '" placeholder="(16) 99999-9999"></div>' +
       (novo ? '' : '<div class="inteiro"><label class="check"><input type="checkbox" name="ativo" ' + (p.ativo ? 'checked' : '') + '> Acesso ativo</label></div>') +
       '</form>';
   }
 
-  App.rota('/professores', function (el) {
-    function desenhar() {
-      return Promise.all([API.listarProfessores(), API.listarAlunos(), API.listarSessoes({ desde: new Date(Date.now() - 7 * 864e5).toISOString(), limite: 1000 })]).then(function (r) {
-        var profs = r[0], alunos = r[1], sessoes = r[2];
-        var qtd = {}, ativosSemana = {}, profDoAluno = {};
-        alunos.forEach(function (a) { profDoAluno[a.id] = a.professor_id; if (a.ativo) qtd[a.professor_id] = (qtd[a.professor_id] || 0) + 1; });
-        sessoes.forEach(function (s) { if (s.status === 'concluido') { var p = profDoAluno[s.aluno_id]; ativosSemana[p] = (ativosSemana[p] || 0) + 1; } });
-        var lista = profs.slice().sort(function (a, b) { return (a.papel === 'admin' ? 0 : 1) - (b.papel === 'admin' ? 0 : 1) || a.nome.localeCompare(b.nome); });
-        el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Professores</h1>' +
-          '<p class="sub">Cada professor vê só os alunos dele. Você (administrador) vê todos.</p></div>' +
-          '<button class="btn btn-primario" id="btnNovoProf">' + ic('mais', 'p') + 'Novo professor</button></div>' +
-          '<div class="lista">' + lista.map(function (p) {
-            var admin = p.papel === 'admin';
-            return '<button class="item ' + (p.ativo ? '' : 'inativo') + '" data-id="' + p.id + '">' + U.avatar(p.nome) +
-              '<div class="cresce"><div class="titulo trunc">' + esc(p.nome) + (admin ? ' <span class="badge badge-acento">Administrador</span>' : '') + '</div>' +
-              '<div class="sub peq trunc">' + (admin ? esc(p.email || '') : esc(p.usuario)) + ' · ' + (qtd[p.id] || 0) + ' aluno(s) ativo(s) · ' +
-              (ativosSemana[p.id] || 0) + ' treino(s) na semana</div></div>' +
-              (p.ativo ? '' : '<span class="badge badge-erro">Inativo</span>') + ic('direita', 'p chevron') + '</button>';
-          }).join('') + '</div></div>';
-        var porId = {};
-        profs.forEach(function (p) { porId[p.id] = p; });
-        $('#btnNovoProf', el).onclick = function () { novoProfessor().then(function (ok) { if (ok) desenhar(); }); };
-        $$('[data-id]', el).forEach(function (b) {
-          b.onclick = function () {
-            var p = porId[b.dataset.id];
-            if (p.papel === 'admin') { filtroProfessor(p.id); App.ir('/alunos'); return; }
-            abrirProfessor(p, profs, qtd[p.id] || 0).then(function (mudou) { if (mudou) desenhar(); });
-          };
-        });
-      });
-    }
-    return desenhar();
-  }, SO_ADMIN);
+  function escolherFuncao() {
+    return new Promise(function (resolve) {
+      var escolha = null;
+      U.modal({
+        titulo: 'Cadastrar pessoa',
+        html: '<p class="sub">Qual vai ser a função?</p><div class="lista">' + [
+          ['admin', 'engrenagem', 'Administrador', 'Acesso total: todos os alunos, a equipe e as configurações.'],
+          ['professor', 'haltere', 'Professor', 'Vê e cuida só dos alunos dele.'],
+          ['aluno', 'usuario', 'Aluno', 'Vê os próprios treinos e conversa com o professor.']
+        ].map(function (f) {
+          return '<button type="button" class="item" data-funcao="' + f[0] + '">' + ic(f[1]) +
+            '<div class="cresce"><div class="titulo">' + f[2] + '</div><div class="sub peq">' + f[3] + '</div></div>' + ic('direita', 'p chevron') + '</button>';
+        }).join('') + '</div>',
+        aoAbrir: function (m) {
+          $$('[data-funcao]', m).forEach(function (b) {
+            b.onclick = function () { escolha = b.dataset.funcao; $('[data-fechar]', m).click(); };
+          });
+        },
+        botoes: [{ texto: 'Cancelar', valor: null }]
+      }).then(function () { resolve(escolha); });
+    });
+  }
 
-  function novoProfessor() {
+  function novoMembro(papel) {
     return U.modal({
-      titulo: 'Novo professor', html: formProfessor(), aoAbrir: function (f) { ligarFormAluno(f, true); },
+      titulo: 'Novo ' + FUNCOES[papel].toLowerCase(), html:
+        (papel === 'admin' ? '<div class="msg msg-aviso" style="margin-top:0">Administradores veem e alteram tudo. Cadastre só quem for de confiança.</div>' : '') +
+        formMembro(null, papel),
+      aoAbrir: function (f) { ligarFormAluno(f, true); },
       botoes: [{ texto: 'Cancelar', valor: null }, {
-        texto: 'Cadastrar professor', classe: 'btn-primario', acao: function (f) {
-          var v = U.valoresForm(f);
+        texto: 'Cadastrar', classe: 'btn-primario', acao: function (f) {
+          var v = U.valoresForm(f); v.papel = papel;
           if (!v.nome) throw new Error('Informe o nome.');
           if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) throw new Error('Usuário: de 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado.');
           if (v.senha.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
-          return API.criarProfessor(v).then(function () { return v; });
+          return API.criarMembro(v).then(function () { return v; });
         }
       }]
     }).then(function (v) {
       if (!v) return false;
-      U.toast('Professor cadastrado!', 'ok');
+      U.toast(FUNCOES[papel] + ' cadastrado!', 'ok');
       return mostrarAcesso({ nome: v.nome, usuario: v.usuario, telefone: v.telefone }, v.senha).then(function () { return true; });
     });
   }
 
-  function abrirProfessor(p, profs, nAlunos) {
+  App.rota('/professores', function (el) {
+    var filtro = { texto: '', funcao: 'todos', status: 'ativos' };
+    var dados = null;
+    function pintar() {
+      var t = semAcento(filtro.texto);
+      var lista = dados.equipe.filter(function (p) {
+        if (filtro.funcao !== 'todos' && p.papel !== filtro.funcao) return false;
+        if (filtro.status === 'ativos' && !p.ativo) return false;
+        if (filtro.status === 'inativos' && p.ativo) return false;
+        return !t || semAcento(p.nome + ' ' + p.usuario + ' ' + (p.email || '') + ' ' + (p.telefone || '')).indexOf(t) >= 0;
+      }).sort(function (a, b) { return (a.papel === 'admin' ? 0 : 1) - (b.papel === 'admin' ? 0 : 1) || a.nome.localeCompare(b.nome); });
+      var eu = API.perfil().id;
+      $('#listaEquipe', el).innerHTML = lista.length ? lista.map(function (p) {
+        var dono = p.id === dados.dono;
+        return '<button class="item ' + (p.ativo ? '' : 'inativo') + '" data-id="' + p.id + '">' + U.avatar(p.nome) +
+          '<div class="cresce"><div class="titulo trunc">' + esc(p.nome) +
+            ' <span class="badge ' + (p.papel === 'admin' ? 'badge-acento' : '') + '">' + (dono ? 'Dono' : FUNCOES[p.papel]) + '</span>' +
+            (p.id === eu ? ' <span class="badge">Você</span>' : '') + '</div>' +
+          '<div class="sub peq trunc">' + esc(p.usuario) + (p.email && p.email.indexOf(p.usuario + '@') !== 0 ? ' · ' + esc(p.email) : '') +
+            ' · ' + (dados.qtd[p.id] || 0) + ' aluno(s) · ' + (dados.semana[p.id] || 0) + ' treino(s) na semana</div></div>' +
+          (p.ativo ? '' : '<span class="badge badge-erro">Inativo</span>') + ic('direita', 'p chevron') + '</button>';
+      }).join('') : U.vazio('usuario', 'Ninguém encontrado com esses filtros.');
+      $$('#listaEquipe [data-id]', el).forEach(function (b) {
+        b.onclick = function () {
+          var p = dados.porId[b.dataset.id];
+          if (p.id === eu) { App.ir('/perfil'); return; }
+          abrirMembro(p, dados).then(function (mudou) { if (mudou) carregar(); });
+        };
+      });
+    }
+    function carregar() {
+      return Promise.all([API.listarProfessores(), API.listarAlunos(), API.listarSessoes({ desde: new Date(Date.now() - 7 * 864e5).toISOString(), limite: 1000 })]).then(function (r) {
+        dados = { equipe: r[0], qtd: {}, semana: {}, porId: {}, dono: idDoDono(r[0]) };
+        var profDoAluno = {};
+        r[0].forEach(function (p) { dados.porId[p.id] = p; });
+        r[1].forEach(function (a) { profDoAluno[a.id] = a.professor_id; if (a.ativo) dados.qtd[a.professor_id] = (dados.qtd[a.professor_id] || 0) + 1; });
+        r[2].forEach(function (s) { if (s.status === 'concluido') { var p = profDoAluno[s.aluno_id]; dados.semana[p] = (dados.semana[p] || 0) + 1; } });
+        var nAdm = r[0].filter(function (p) { return p.papel === 'admin'; }).length;
+        el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Equipe</h1>' +
+          '<p class="sub">' + nAdm + ' administrador(es) · ' + (r[0].length - nAdm) + ' professor(es). Cada professor vê só os alunos dele.</p></div>' +
+          '<button class="btn btn-primario" id="btnCadastrar">' + ic('mais', 'p') + 'Cadastrar pessoa</button></div>' +
+          '<div class="busca mb">' + ic('busca') + '<input id="buscaEquipe" type="search" placeholder="Buscar por nome, usuário, e-mail ou telefone" value="' + esc(filtro.texto) + '"></div>' +
+          '<div class="abas" style="margin-bottom:6px">' + [['todos', 'Todos'], ['admin', 'Administradores'], ['professor', 'Professores']].map(function (f) {
+            return '<button class="aba ' + (f[0] === filtro.funcao ? 'ativa' : '') + '" data-funcao="' + f[0] + '">' + f[1] + '</button>';
+          }).join('') + '</div>' +
+          '<div class="abas">' + [['ativos', 'Ativos'], ['inativos', 'Inativos'], ['todos', 'Todos']].map(function (f) {
+            return '<button class="aba ' + (f[0] === filtro.status ? 'ativa' : '') + '" data-status="' + f[0] + '">' + f[1] + '</button>';
+          }).join('') + '</div>' +
+          '<div class="lista" id="listaEquipe"></div></div>';
+        $('#buscaEquipe', el).oninput = function (e) { filtro.texto = e.target.value; pintar(); };
+        $$('[data-funcao]', el).forEach(function (b) {
+          b.onclick = function () { filtro.funcao = b.dataset.funcao; $$('[data-funcao]', el).forEach(function (x) { x.classList.toggle('ativa', x === b); }); pintar(); };
+        });
+        $$('[data-status]', el).forEach(function (b) {
+          b.onclick = function () { filtro.status = b.dataset.status; $$('[data-status]', el).forEach(function (x) { x.classList.toggle('ativa', x === b); }); pintar(); };
+        });
+        $('#btnCadastrar', el).onclick = function () {
+          escolherFuncao().then(function (f) {
+            if (f === 'aluno') return novoAluno().then(function (id) { if (id) App.ir('/aluno/' + id); });
+            if (f) return novoMembro(f).then(function (ok) { if (ok) carregar(); });
+          });
+        };
+        pintar();
+      });
+    }
+    return carregar();
+  }, SO_ADMIN);
+
+  function abrirMembro(p, dados) {
     var mudou = false;
+    var dono = p.id === dados.dono;
+    if (dono) {
+      return U.modal({ titulo: p.nome, html: '<p class="sub">Este é o <b>dono</b> da plataforma (o primeiro administrador). ' +
+        'Só ele mesmo pode alterar os próprios dados, a senha e a função.</p>' }).then(function () { return false; });
+    }
+    var nAlunos = dados.qtd[p.id] || 0;
     return U.modal({
-      titulo: p.nome, html: formProfessor(p) +
+      titulo: p.nome, html:
+        '<form><label>Função</label><select name="papel_novo">' +
+          ['professor', 'admin'].map(function (f) { return '<option value="' + f + '"' + (p.papel === f ? ' selected' : '') + '>' + FUNCOES[f] + '</option>'; }).join('') +
+        '</select></form>' + formMembro(p, p.papel) +
         '<div class="btns mt"><button type="button" class="btn btn-peq" data-alunos>' + ic('alunos', 'p') + 'Ver alunos (' + nAlunos + ')</button>' +
         '<button type="button" class="btn btn-peq" data-acesso>' + ic('chave', 'p') + 'Enviar acesso</button>' +
         '<button type="button" class="btn btn-peq" data-senha>' + ic('chave', 'p') + 'Redefinir senha</button>' +
         '<button type="button" class="btn btn-peq btn-perigo" data-excluir>' + ic('lixo', 'p') + 'Excluir</button></div>',
       aoAbrir: function (f) {
-        ligarFormAluno(f, false);
+        ligarFormAluno($('form:nth-of-type(2)', f) || f, false);
         $('[data-alunos]', f).onclick = function () { filtroProfessor(p.id); $('[data-fechar]', f).click(); App.ir('/alunos'); };
         $('[data-acesso]', f).onclick = function () { mostrarAcesso(p); };
         $('[data-senha]', f).onclick = function () {
@@ -1038,22 +1344,22 @@
           API.redefinirSenha(p.id, s).then(function () { mostrarAcesso(p, s); }).catch(U.erro);
         };
         $('[data-excluir]', f).onclick = function () {
-          var outros = profs.filter(function (x) { return x.id !== p.id && x.ativo; });
+          var outros = dados.equipe.filter(function (x) { return x.id !== p.id && x.ativo; });
           U.modal({
             titulo: 'Excluir ' + p.nome,
-            html: '<p class="sub">O login do professor é apagado. Os <b>' + nAlunos + ' aluno(s)</b> e os exercícios dele passam para:</p>' +
+            html: '<p class="sub">O login é apagado. Os <b>' + nAlunos + ' aluno(s)</b> e os exercícios dessa pessoa passam para:</p>' +
               '<form><select name="destino">' + opcoesProfessor(outros, API.perfil().id) + '</select>' +
               '<label>Para confirmar, digite o usuário <b>' + esc(p.usuario) + '</b></label><input name="c" autocapitalize="none"></form>',
             botoes: [{ texto: 'Cancelar', valor: null }, {
-              texto: 'Excluir professor', classe: 'btn-perigo', acao: function (m) {
+              texto: 'Excluir', classe: 'btn-perigo', acao: function (m) {
                 var v = U.valoresForm(m);
                 if (v.c !== p.usuario) throw new Error('O usuário digitado não confere.');
-                return API.excluirProfessor(p.id, v.destino);
+                return API.excluirMembro(p.id, v.destino);
               }
             }]
           }).then(function (ok) {
             if (!ok) return;
-            mudou = true; U.toast('Professor excluído e alunos transferidos.', 'ok');
+            mudou = true; U.toast('Excluído e alunos transferidos.', 'ok');
             $('[data-fechar]', f).click();
           });
         };
@@ -1061,13 +1367,17 @@
       botoes: [{ texto: 'Fechar', valor: null }, {
         texto: 'Salvar', classe: 'btn-primario', acao: function (f) {
           var v = U.valoresForm(f);
+          var papelNovo = v.papel_novo; delete v.papel_novo;
           if (!v.nome) throw new Error('Informe o nome.');
           if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) throw new Error('Usuário inválido.');
           if (v.usuario === p.usuario) delete v.usuario;
-          return API.atualizarAluno(p.id, v).then(function () { U.toast('Professor atualizado.', 'ok'); });
+          if (papelNovo !== p.papel && papelNovo === 'admin' &&
+              !confirm('Tornar ' + p.nome + ' ADMINISTRADOR? Vai ver e alterar tudo, inclusive a equipe.')) return false;
+          return API.atualizarAluno(p.id, v).then(function () {
+            if (papelNovo !== p.papel) return API.alterarPapel(p.id, papelNovo);
+          }).then(function () { U.toast('Salvo.', 'ok'); });
         }
       }]
     }).then(function (r) { return !!r || mudou; });
   }
-
 })();

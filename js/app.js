@@ -269,14 +269,14 @@
   function itensNav(p) {
     if (p.papel === 'admin') {
       return [
-        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Alunos'], ['/professores', 'usuario', 'Professores'],
-        ['/mensagens', 'chat', 'Mensagens', 'mensagens'], ['/biblioteca', 'livro', 'Exercícios']
+        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Alunos'], ['/professores', 'usuario', 'Equipe'],
+        ['/mensagens', 'chat', 'Mensagens', 'mensagens'], ['/modelos', 'livro', 'Biblioteca']
       ];
     }
     if (p.papel === 'professor') {
       return [
         ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Meus alunos'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
-        ['/biblioteca', 'livro', 'Exercícios'], ['/notificacoes', 'sino', 'Avisos', 'notificacoes']
+        ['/modelos', 'livro', 'Biblioteca'], ['/notificacoes', 'sino', 'Avisos', 'notificacoes']
       ];
     }
     return [
@@ -313,7 +313,7 @@
     $$('#nav a').forEach(function (a) {
       var r = a.dataset.rota;
       a.classList.toggle('ativo', caminho === r || caminho.indexOf(r + '/') === 0 ||
-        (r === '/alunos' && caminho.indexOf('/aluno/') === 0) || (r === '/professores' && caminho.indexOf('/professor/') === 0) || (r === '/inicio' && /^\/(treino|sessao)\//.test(caminho)));
+        (r === '/alunos' && caminho.indexOf('/aluno/') === 0) || (r === '/professores' && caminho.indexOf('/professor/') === 0) || (r === '/modelos' && caminho === '/biblioteca') || (r === '/inicio' && /^\/(treino|sessao)\//.test(caminho)));
     });
   }
 
@@ -327,6 +327,7 @@
     m.innerHTML = '<div class="info"><b>' + esc(p.nome) + '</b><div class="sub peq">' + ({ admin: 'Administrador', professor: 'Professor · ' + esc(p.usuario) }[p.papel] || esc(p.usuario)) + '</div></div>' +
       (p.papel === 'admin'
         ? '<a href="#/configuracoes">' + ic('engrenagem') + 'Configurações</a>' : '') +
+      (p.papel !== 'aluno' ? '<a href="#/modelos">' + ic('livro') + 'Treinos prontos</a><a href="#/biblioteca">' + ic('haltere') + 'Biblioteca de exercícios</a>' : '') +
       '<a href="#/perfil">' + ic('usuario') + 'Meu perfil</a>' +
       '<button type="button" data-senha>' + ic('chave') + 'Trocar minha senha</button>' +
       '<button type="button" data-notif>' + ic('sino') + 'Ativar notificações</button>' +
