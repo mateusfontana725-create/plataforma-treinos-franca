@@ -284,6 +284,20 @@
       },
 
       /* ---- Configurações (Telegram) ---- */
+      obterConfigPublica: function () {
+        return sb.from('config_publica').select('*').then(ok).then(function (l) {
+          var o = {}; l.forEach(function (r) { o[r.chave] = r.valor; }); return o;
+        });
+      },
+      salvarConfigPublica: function (o) {
+        var linhas = Object.keys(o).map(function (k) { return { chave: k, valor: String(o[k] || '') }; });
+        return sb.from('config_publica').upsert(linhas).then(ok);
+      },
+      atualizarMeuPerfil: function (d) {
+        return sb.rpc('atualizar_meu_perfil', { p_nome: d.nome, p_telefone: d.telefone || '', p_nascimento: d.nascimento || null })
+          .then(ok).then(function () { perfil.nome = d.nome; perfil.telefone = d.telefone || ''; perfil.nascimento = d.nascimento || null; });
+      },
+
       obterConfig: function () {
         return sb.from('configuracoes').select('*').then(ok).then(function (l) {
           var o = {}; l.forEach(function (r) { o[r.chave] = r.valor; }); return o;
@@ -359,7 +373,7 @@
           ['Rosca direta', 'Bíceps'], ['Rosca martelo', 'Bíceps'], ['Tríceps corda', 'Tríceps'], ['Tríceps francês', 'Tríceps'],
           ['Prancha', 'Abdômen'], ['Abdominal supra', 'Abdômen']
         ].map(function (p) { return { id: uuid(), nome: p[0], grupo: p[1], video_url: '', instrucoes: '', criado_em: agoraISO() }; }),
-        sessoes: [], mensagens: [], avaliacoes: [], notificacoes: [], configuracoes: {}
+        sessoes: [], mensagens: [], avaliacoes: [], notificacoes: [], configuracoes: {}, config_publica: {}
       };
       db.senhas[admin] = 'demo'; db.senhas[joao] = 'demo'; db.senhas[maria] = 'demo'; db.senhas[carlos] = 'demo';
       // Histórico de exemplo
@@ -740,6 +754,18 @@
         }, true);
       },
 
+      obterConfigPublica: function () { return exec(function (db) { return db.config_publica || {}; }); },
+      salvarConfigPublica: function (o) {
+        return exec(function (db) { exigirAdmin(); db.config_publica = Object.assign(db.config_publica || {}, o); }, true);
+      },
+      atualizarMeuPerfil: function (d) {
+        return exec(function (db) {
+          if (!String(d.nome || '').trim()) throw new Error('Informe o nome.');
+          var p = perfilPorId(db, perfil.id);
+          p.nome = d.nome.trim(); p.telefone = d.telefone || ''; p.nascimento = d.nascimento || null;
+          perfil.nome = p.nome; perfil.telefone = p.telefone; perfil.nascimento = p.nascimento;
+        }, true);
+      },
       obterConfig: function () { return exec(function (db) { exigirAdmin(); return db.configuracoes || {}; }); },
       salvarConfig: function (o) {
         return exec(function (db) { exigirAdmin(); db.configuracoes = Object.assign(db.configuracoes || {}, o); }, true);

@@ -128,6 +128,12 @@ create table if not exists public.configuracoes (
   valor text not null default ''
 );
 
+-- Configuração pública (nome da academia, do professor, WhatsApp): aparece até na tela de login.
+create table if not exists public.config_publica (
+  chave text primary key,
+  valor text not null default ''
+);
+
 
 -- ---------------------------------------------------------------------
 -- Funções auxiliares
@@ -279,6 +285,19 @@ begin
   update auth.identities set identity_data = identity_data || jsonb_build_object('email', v_email)
     where user_id = p_aluno and provider = 'email';
   update public.perfis set usuario = v_usuario, email = v_email where id = p_aluno;
+end;
+$$;
+
+-- Cada usuário (aluno ou admin) edita os próprios dados básicos.
+-- Objetivo, observações e acesso continuam sendo só do professor.
+create or replace function public.atualizar_meu_perfil(p_nome text, p_telefone text, p_nascimento date) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not public.eu_ativo() then raise exception 'Sem permissão.'; end if;
+  if coalesce(trim(p_nome), '') = '' then raise exception 'Informe o nome.'; end if;
+  update public.perfis set
+    nome = left(trim(p_nome), 120), telefone = left(coalesce(trim(p_telefone), ''), 30), nascimento = p_nascimento
+  where id = auth.uid();
 end;
 $$;
 
@@ -444,12 +463,13 @@ alter table public.mensagens         enable row level security;
 alter table public.avaliacoes        enable row level security;
 alter table public.notificacoes      enable row level security;
 alter table public.configuracoes     enable row level security;
+alter table public.config_publica    enable row level security;
 
 do $$
 declare r record;
 begin
   for r in select policyname, tablename from pg_policies where schemaname = 'public'
-    and tablename in ('perfis','biblioteca','treinos','treino_exercicios','sessoes','mensagens','avaliacoes','notificacoes','configuracoes')
+    and tablename in ('perfis','biblioteca','treinos','treino_exercicios','sessoes','mensagens','avaliacoes','notificacoes','configuracoes','config_publica')
   loop
     execute format('drop policy %I on public.%I', r.policyname, r.tablename);
   end loop;
@@ -498,12 +518,19 @@ create policy notif_apagar on public.notificacoes for delete using (destinatario
 -- configurações: só admin
 create policy config_admin on public.configuracoes for all using (public.eh_admin()) with check (public.eh_admin());
 
+-- configuração pública: qualquer um lê (tela de login), só admin altera
+create policy config_publica_ler on public.config_publica for select using (true);
+create policy config_publica_admin on public.config_publica for all using (public.eh_admin()) with check (public.eh_admin());
+grant select on public.config_publica to anon, authenticated;
+
 -- Funções administrativas: só usuários logados podem chamar (e elas conferem eh_admin)
 revoke execute on function public.admin_criar_aluno(text, text, text, text, text, text, text, date) from public, anon;
 revoke execute on function public.admin_redefinir_senha(uuid, text) from public, anon;
 revoke execute on function public.admin_excluir_aluno(uuid) from public, anon;
 revoke execute on function public.admin_alterar_usuario(uuid, text, text) from public, anon;
 revoke execute on function public.salvar_treino(jsonb) from public, anon;
+revoke execute on function public.atualizar_meu_perfil(text, text, date) from public, anon;
+grant execute on function public.atualizar_meu_perfil(text, text, date) to authenticated;
 revoke execute on function public.avisar_telegram(text) from public, anon, authenticated;
 revoke execute on function public.notificar_admins(text, text, text, uuid) from public, anon, authenticated;
 grant execute on function public.admin_criar_aluno(text, text, text, text, text, text, text, date) to authenticated;

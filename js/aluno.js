@@ -420,21 +420,34 @@
   /* ================================================================
    * Perfil
    * ================================================================ */
+  /* Perfil — serve para aluno e professor (cada um edita os próprios dados básicos). */
   App.rota('/perfil', function (el) {
     return API.obterPerfil(eu().id).then(function (p) {
       var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      var admin = p.papel === 'admin';
       el.innerHTML = '<div class="pagina"><div class="linha nowrap mb">' + U.avatar(p.nome, 'g') +
-        '<div><h1 style="margin:0">' + esc(p.nome) + '</h1><div class="sub">Usuário: ' + esc(p.usuario) + '</div></div></div>' +
-        '<div class="card"><h3>Meus dados</h3>' +
-          [['Objetivo', p.objetivo], ['Telefone', p.telefone], ['Nascimento', U.dataBR(p.nascimento)], ['Aluno desde', U.dataBR(p.criado_em)]]
-            .filter(function (x) { return x[1]; }).map(function (x) { return '<div class="linha entre" style="padding:6px 0;border-bottom:1px solid var(--borda)"><span class="sub">' + x[0] + '</span><span>' + esc(x[1]) + '</span></div>'; }).join('') +
-          '<p class="sub peq mt">Para alterar seus dados, fale com o professor.</p></div>' +
-        '<div class="card"><h3>Instalar no celular</h3><p class="sub">' + (ios
+        '<div><h1 style="margin:0">' + esc(p.nome) + '</h1><div class="sub">' + (admin ? 'Administrador · ' + esc(p.email || '') : 'Usuário: ' + esc(p.usuario)) + '</div></div></div>' +
+        '<form class="card" id="formPerfil"><h3>Meus dados</h3><div class="campos resp">' +
+          '<div class="inteiro"><label>Nome</label><input name="nome" required maxlength="120" value="' + esc(p.nome) + '"></div>' +
+          '<div><label>Telefone / WhatsApp</label><input name="telefone" inputmode="tel" maxlength="30" value="' + esc(p.telefone) + '"></div>' +
+          '<div><label>Data de nascimento</label><input name="nascimento" type="date" value="' + esc(p.nascimento || '') + '"></div></div>' +
+          '<div class="btns mt"><button class="btn btn-primario" type="submit">' + ic('check', 'p') + 'Salvar</button></div>' +
+          (admin ? '' : [['Objetivo', p.objetivo], ['Aluno desde', U.dataBR(p.criado_em)]].filter(function (x) { return x[1]; }).map(function (x) {
+            return '<div class="linha entre" style="padding:8px 0;border-bottom:1px solid var(--borda)"><span class="sub">' + x[0] + '</span><span>' + esc(x[1]) + '</span></div>';
+          }).join('') + '<p class="sub peq mt">Objetivo e usuário de login são definidos pelo professor.</p>') +
+        '</form>' +
+        (admin ? '' : '<div class="card"><h3>Instalar no celular</h3><p class="sub">' + (ios
           ? 'No Safari, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.'
-          : 'No Chrome, toque no menu <b>⋮</b> e em <b>Instalar app</b> / <b>Adicionar à tela inicial</b>.') + '</p></div>' +
+          : 'No Chrome, toque no menu <b>⋮</b> e em <b>Instalar app</b> / <b>Adicionar à tela inicial</b>.') + '</p></div>') +
         '<div class="btns"><button class="btn" id="btnNotif">' + ic('sino', 'p') + 'Ativar notificações</button>' +
         '<button class="btn" id="btnSenhaP">' + ic('chave', 'p') + 'Trocar senha</button>' +
         '<button class="btn btn-perigo" id="btnSairP">' + ic('sair', 'p') + 'Sair</button></div></div>';
+      $('#formPerfil', el).onsubmit = function (e) {
+        e.preventDefault();
+        var v = U.valoresForm(e.target);
+        if (!v.nome) return U.toast('Informe o nome.', 'erro');
+        API.atualizarMeuPerfil(v).then(function () { U.toast('Dados salvos.', 'ok'); App.navegar(); }).catch(U.erro);
+      };
       $('#btnNotif', el).onclick = function () {
         if (!window.Notification) return U.toast('Seu navegador não suporta notificações aqui.', 'erro');
         Notification.requestPermission().then(function (r) { U.toast(r === 'granted' ? 'Notificações ativadas!' : 'Não autorizado.', r === 'granted' ? 'ok' : 'erro'); });
@@ -442,5 +455,5 @@
       $('#btnSenhaP', el).onclick = function () { $('#btnMenu').click(); setTimeout(function () { var b = $('[data-senha]'); if (b) b.click(); }, 0); };
       $('#btnSairP', el).onclick = function () { $('#btnMenu').click(); setTimeout(function () { var b = $('[data-sair]'); if (b) b.click(); }, 0); };
     });
-  }, AL);
+  });
 })();

@@ -836,11 +836,17 @@
    * Configurações
    * ================================================================ */
   App.rota('/configuracoes', function (el) {
-    return API.obterConfig().then(function (c) {
+    return Promise.all([API.obterConfig(), API.obterConfigPublica()]).then(function (r) {
+      var c = r[0], pub = r[1];
       var permissao = window.Notification ? Notification.permission : 'indisponível';
       el.innerHTML = '<div class="pagina"><h1>Configurações</h1><p class="sub mb">Avisos e informações do sistema.</p>' +
-        '<div class="card"><h3>Seu nome</h3><p class="sub">Aparece no painel e nas mensagens.</p>' +
-          '<form id="formNome" class="linha nowrap"><input name="nome" maxlength="120" value="' + esc(API.perfil().nome) + '"><button class="btn btn-primario" type="submit">Salvar</button></form></div>' +
+        '<div class="card"><h3>Academia</h3><p class="sub">Aparece para todos: na tela de login, no topo do app e no chat do aluno.</p>' +
+          '<form id="formAcademia" class="campos resp">' +
+            '<div class="inteiro"><label>Nome da academia / marca</label><input name="nome_academia" maxlength="60" value="' + esc(pub.nome_academia || CFG.NOME_ACADEMIA || '') + '" placeholder="Treinos Franca"></div>' +
+            '<div><label>Nome do professor (no chat do aluno)</label><input name="nome_professor" maxlength="60" value="' + esc(pub.nome_professor || '') + '" placeholder="' + esc(API.perfil().nome) + '"></div>' +
+            '<div><label>WhatsApp do professor</label><input name="whatsapp_professor" inputmode="tel" maxlength="30" value="' + esc(pub.whatsapp_professor || '') + '" placeholder="(16) 99999-9999"></div>' +
+            '<div class="inteiro btns mt"><button class="btn btn-primario" type="submit">Salvar</button></div></form></div>' +
+        '<div class="card"><h3>Meu perfil</h3><p class="sub">Seu nome, telefone e senha de acesso.</p><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
         '<div class="card"><h3>Link da plataforma</h3><p class="sub">É o mesmo link para você e para os alunos. Cada um vê só o que pode.</p>' +
           '<div class="linha nowrap"><input readonly value="' + esc(U.urlBase()) + '" id="linkApp"><button class="btn" id="btnCopiarLink">' + ic('copiar', 'p') + '</button></div></div>' +
 
@@ -860,14 +866,14 @@
         (API.demo ? '<div class="card"><h3>Modo demonstração</h3><p class="sub">Apaga tudo o que foi feito no modo demonstração e volta aos dados de exemplo.</p>' +
           '<button class="btn btn-perigo" id="btnResetDemo">Restaurar dados de exemplo</button></div>' : '') +
         '</div>';
-      $('#formNome', el).onsubmit = function (e) {
+      $('#formAcademia', el).onsubmit = function (e) {
         e.preventDefault();
-        var nome = U.valoresForm(e.target).nome;
-        if (!nome) return U.toast('Informe o nome.', 'erro');
-        API.atualizarAluno(API.perfil().id, { nome: nome }).then(function () {
-          API.perfil().nome = nome;
-          U.toast('Nome salvo.', 'ok');
-        }).catch(U.erro);
+        var v = U.valoresForm(e.target);
+        if (!v.nome_professor) v.nome_professor = API.perfil().nome;
+        API.salvarConfigPublica(v).then(function () {
+          CFG.NOME_ACADEMIA = v.nome_academia || CFG.NOME_ACADEMIA;
+          return App.recarregarConfig();
+        }).then(function () { U.toast('Salvo! Já aparece para todos.', 'ok'); App.navegar(); }).catch(U.erro);
       };
       $('#btnCopiarLink', el).onclick = function () {
         var i = $('#linkApp', el); i.select();

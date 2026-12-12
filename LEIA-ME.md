@@ -36,7 +36,7 @@ apenas o que é dela.
 
 | Arquivo | Para quê |
 |---|---|
-| `js/config.js` | **O único arquivo que você edita**: URL e chave do Supabase, nome da academia |
+| `js/config.js` | **O único arquivo que você edita**: URL e chave do Supabase (o resto se configura pelo app) |
 | `supabase/schema.sql` | Cria tabelas, segurança e notificações no Supabase (rodar uma vez) |
 | `index.html` | A página única (login + app) |
 | `js/api.js` | Comunicação com o Supabase (e o modo demonstração) |
@@ -85,7 +85,8 @@ Em **Project Settings > API** (ou **Connect**), copie:
 - **Project URL** → `SUPABASE_URL`
 - **anon / public key** (ou *publishable key*) → `SUPABASE_ANON_KEY`
 
-e cole em `js/config.js`. Ajuste também `NOME_ACADEMIA`, `NOME_PROFESSOR` e (opcional) `WHATSAPP_PROFESSOR`.
+e cole em `js/config.js`. Só isso: nome da academia, nome do professor e WhatsApp você ajusta
+depois **pelo próprio app**, em **menu > Configurações**.
 
 > Use **somente** a chave *anon/publishable*. A chave *service_role/secret* **nunca** pode ir para o site.
 > A anon é pública por natureza: quem protege os dados são as regras de segurança do `schema.sql`.
@@ -101,6 +102,11 @@ Esse é o link para você **e** para os alunos.
    pronta para enviar no WhatsApp com link, usuário e senha.
 3. Abra o aluno > **Novo treino**, monte e salve. Ele já vê no celular dele.
 4. Toque no seu ícone (canto superior) > **Ativar notificações** para receber os alertas neste aparelho.
+5. Em **menu > Configurações**, defina o nome da academia, o seu nome no chat e o seu WhatsApp.
+   Em **menu > Meu perfil**, ajuste seu nome, telefone e senha.
+
+O aluno também tem **Meu perfil**: pode editar nome, telefone, data de nascimento e trocar a senha.
+Objetivo, observações, usuário de login e ativação continuam só com o professor.
 
 O aluno entra só com o **usuário** (ex.: `joao.silva`), sem e-mail. Internamente o Supabase usa
 `joao.silva@<DOMINIO_LOGIN>`; não mude `DOMINIO_LOGIN` depois de criar alunos.

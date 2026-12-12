@@ -317,8 +317,8 @@
     m.className = 'menu-suspenso';
     m.innerHTML = '<div class="info"><b>' + esc(p.nome) + '</b><div class="sub peq">' + (p.papel === 'admin' ? 'Administrador' : esc(p.usuario)) + '</div></div>' +
       (p.papel === 'admin'
-        ? '<a href="#/configuracoes">' + ic('engrenagem') + 'Configurações</a>'
-        : '<a href="#/perfil">' + ic('usuario') + 'Meu perfil</a>') +
+        ? '<a href="#/configuracoes">' + ic('engrenagem') + 'Configurações</a>' : '') +
+      '<a href="#/perfil">' + ic('usuario') + 'Meu perfil</a>' +
       '<button type="button" data-senha>' + ic('chave') + 'Trocar minha senha</button>' +
       '<button type="button" data-notif>' + ic('sino') + 'Ativar notificações</button>' +
       '<button type="button" data-sair>' + ic('sair') + 'Sair</button>';
@@ -566,9 +566,27 @@
   /* ================================================================
    * Início
    * ================================================================ */
+  // Configurações editáveis pelo app (tabela config_publica) sobrepõem as de js/config.js.
+  var MAPA_CONFIG = { nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR' };
+  var PADRAO_CONFIG = {};
+  Object.keys(MAPA_CONFIG).forEach(function (k) { PADRAO_CONFIG[k] = CFG[MAPA_CONFIG[k]] || ''; });
+  function aplicarConfig(o) {
+    o = o || {};
+    Object.keys(MAPA_CONFIG).forEach(function (k) {
+      var v = String(o[k] || '').trim();
+      CFG[MAPA_CONFIG[k]] = v || PADRAO_CONFIG[k];
+    });
+  }
+  function recarregarConfig() {
+    return API.obterConfigPublica().then(aplicarConfig).catch(function (e) { console.warn('config_publica:', e.message); })
+      .then(function () { cascaMontada = false; });
+  }
+
   function iniciar() {
     window.addEventListener('hashchange', navegar);
     API.iniciar().then(function (p) {
+      return recarregarConfig().then(function () { return p; });
+    }).then(function (p) {
       if (p && !p.ativo) return API.sair().then(telaLogin);
       if (p) aoEntrar();
       navegar();
@@ -586,5 +604,5 @@
     toast: toast, erro: erro, modal: modal, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
     montarChat: montarChat, bip: bip, recontar: recontar
   };
-  window.App = { iniciar: iniciar, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };
+  window.App = { iniciar: iniciar, recarregarConfig: recarregarConfig, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };
 })();
