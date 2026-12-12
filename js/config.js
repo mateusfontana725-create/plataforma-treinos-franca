@@ -13,8 +13,8 @@
  * (menu > Configurações). Os valores abaixo só aparecem até você salvar lá.
  */
 window.CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_URL: 'https://ktwlxdhldbkleufahejt.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_8ZHuTxi_RKdUUuzHgnSpmw_jVrPIq9Z',
   DOMINIO_LOGIN: 'alunos.treinosfranca.app',
 
   NOME_ACADEMIA: 'Treinos Franca',
