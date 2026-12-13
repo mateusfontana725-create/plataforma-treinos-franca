@@ -53,26 +53,77 @@
   }
 
   /* ================================================================
-   * Início
+   * Início  (abas: Meu treino · abas do professor · Biblioteca)
    * ================================================================ */
+  var CHAVE_ABA = 'tf_aba_inicio';
+  var BIB = '#biblioteca';
+  var catBiblioteca = '';
+  function lerAba() { try { return sessionStorage.getItem(CHAVE_ABA); } catch (e) { return null; } }
+  function gravarAba(v) { try { sessionStorage.setItem(CHAVE_ABA, v); } catch (e) { /* ignora */ } }
+  function chaveEx(n) { return API.chaveExercicio(n); }
+
   App.rota('/inicio', function (el) {
     var p = eu();
-    return Promise.all([API.listarTreinos(p.id), API.listarSessoes({ alunoId: p.id, limite: 400 }), API.obterPerfil(p.id)]).then(function (r) {
-      var treinos = r[0], sessoes = r[1], perfil = r[2] || p;
+    return Promise.all([
+      API.listarTreinos(p.id), API.listarSessoes({ alunoId: p.id, limite: 400 }), API.obterPerfil(p.id),
+      API.listarProntosAluno().catch(function () { return []; })   // sem a atualização do banco, só não mostra a biblioteca
+    ]).then(function (r) {
+      var treinos = r[0], sessoes = r[1], perfil = r[2] || p, prontos = r[3];
       var aberta = sessaoAberta(sessoes);
       var concluidas = sessoes.filter(function (s) { return s.status === 'concluido'; });
       var mes = new Date(); mes.setDate(1); mes.setHours(0, 0, 0, 0);
       var noMes = concluidas.filter(function (s) { return new Date(s.iniciado_em) >= mes; }).length;
       var seq = sequencia(sessoes);
-      // sugere o próximo treino da sequência (depois do último concluído)
+      // sugere o próximo treino da sequência (depois do último treino do plano concluído)
       var sugerido = null;
       if (treinos.length) {
-        var ult = concluidas[0];
+        var ult = concluidas.filter(function (s) { return s.treino_id; })[0];
         var idx = ult ? treinos.map(function (t) { return t.id; }).indexOf(ult.treino_id) : -1;
         sugerido = treinos[(idx + 1) % treinos.length];
       }
       var hora = new Date().getHours();
       var saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+
+      // abas: "Meu treino" (treinos sem aba) + uma por aba nomeada pelo professor + Biblioteca
+      var nomesAbas = [];
+      treinos.forEach(function (t) { if (t.aba && nomesAbas.indexOf(t.aba) < 0) nomesAbas.push(t.aba); });
+      var abas = [];
+      if (!nomesAbas.length || treinos.some(function (t) { return !t.aba; })) abas.push({ id: '', rotulo: 'Meu treino' });
+      nomesAbas.forEach(function (n) { abas.push({ id: 'a:' + n, rotulo: n }); });
+      if (prontos.length) abas.push({ id: BIB, rotulo: 'Biblioteca' });
+      var atual = lerAba();
+      if (atual === null && !treinos.length && prontos.length) atual = BIB;
+      if (!abas.some(function (a) { return a.id === atual; })) atual = abas[0].id;
+
+      function cardTreino(t, i) {
+        var ultimaVez = concluidas.filter(function (s) { return s.treino_id === t.id; })[0];
+        return '<a class="treino-card" href="#/treino/' + t.id + '"><div class="linha nowrap"><div class="letra">' + esc(U.letraTreino(t.nome, i)) + '</div>' +
+          '<div class="cresce"><div class="titulo trunc"><b>' + esc(t.nome) + '</b></div><div class="sub peq">' + t.exercicios.length + ' exercícios' +
+          (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div></div>' +
+          (sugerido && sugerido.id === t.id && !aberta ? '<span class="badge badge-acento">Próximo</span>' : '') + ic('direita', 'p chevron') + '</div></a>';
+      }
+
+      function painel() {
+        if (atual === BIB) {
+          var cats = prontos.map(function (m) { return m.categoria || 'Outros'; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).sort();
+          if (catBiblioteca && cats.indexOf(catBiblioteca) < 0) catBiblioteca = '';
+          var lista = prontos.filter(function (m) { return !catBiblioteca || (m.categoria || 'Outros') === catBiblioteca; });
+          return '<p class="sub mb">Treinos prontos para fazer quando quiser, além do seu plano: corrida, funcional, alongamento…</p>' +
+            (cats.length > 1 ? '<div class="cat-chips">' + [''].concat(cats).map(function (c) {
+              return '<button type="button" class="' + (c === catBiblioteca ? 'ativa' : '') + '" data-cat="' + esc(c) + '">' + esc(c || 'Todos') + '</button>';
+            }).join('') + '</div>' : '') +
+            '<div class="lista">' + lista.map(function (m) {
+              var vez = concluidas.filter(function (s) { return s.modelo_id === m.id; })[0];
+              return '<a class="treino-card" href="#/pronto/' + m.id + '"><div class="linha nowrap"><div class="letra">' + esc((m.categoria || m.nome).charAt(0).toUpperCase()) + '</div>' +
+                '<div class="cresce"><div class="titulo trunc"><b>' + esc(m.nome) + '</b></div><div class="sub peq">' + esc(m.categoria || 'Treino pronto') + ' · ' +
+                m.exercicios.length + ' etapa' + (m.exercicios.length === 1 ? '' : 's') + (vez ? ' · feito ' + U.relativo(vez.iniciado_em) : '') + '</div></div>' + ic('direita', 'p chevron') + '</div></a>';
+            }).join('') + '</div>';
+        }
+        var lista2 = treinos.filter(function (t) { return atual === '' ? !t.aba : ('a:' + t.aba) === atual; });
+        return lista2.length ? '<div class="lista">' + lista2.map(function (t) { return cardTreino(t, treinos.indexOf(t)); }).join('') + '</div>'
+          : '<div class="card">' + U.vazio('haltere', treinos.length ? 'Nenhum treino nesta aba.' :
+            'Seu professor ainda não montou seu treino. Você vai receber um aviso quando estiver pronto.' + (prontos.length ? ' Enquanto isso, veja a aba Biblioteca.' : '')) + '</div>';
+      }
 
       el.innerHTML = '<div class="pagina">' +
         '<h1>' + saud + ', ' + esc(perfil.nome.split(' ')[0]) + '! 💪</h1>' +
@@ -84,62 +135,89 @@
           (seq > 1 ? '<span class="badge badge-acento">' + ic('fogo', 'p') + seq + ' semanas seguidas</span>' : '') + '</div>' + semanaHtml(sessoes) +
           '<div class="linha mt sub peq"><span><b style="color:var(--texto)">' + noMes + '</b> treino(s) este mês</span><span>·</span><span><b style="color:var(--texto)">' + concluidas.length + '</b> no total</span></div></div>' +
         (perfil.observacoes ? '<div class="msg msg-aviso mb"><b>Recado do professor:</b> ' + esc(perfil.observacoes) + '</div>' : '') +
-        '<div class="linha entre"><h2 style="margin:6px 0 10px">Meus treinos</h2>' +
+        '<div class="linha entre"><h2 style="margin:6px 0 10px">' + (abas.length > 1 ? 'Treinar' : 'Meus treinos') + '</h2>' +
           (treinos.length ? '<button class="btn btn-peq btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + '</button>' : '') + '</div>' +
-        (treinos.length ? '<div class="lista">' + treinos.map(function (t, i) {
-          var ultimaVez = concluidas.filter(function (s) { return s.treino_id === t.id; })[0];
-          return '<a class="treino-card" href="#/treino/' + t.id + '"><div class="linha nowrap"><div class="letra">' + esc(U.letraTreino(t.nome, i)) + '</div>' +
-            '<div class="cresce"><div class="titulo trunc"><b>' + esc(t.nome) + '</b></div><div class="sub peq">' + t.exercicios.length + ' exercícios' +
-            (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div></div>' +
-            (sugerido && sugerido.id === t.id && !aberta ? '<span class="badge badge-acento">Próximo</span>' : '') + ic('direita', 'p chevron') + '</div></a>';
-        }).join('') + '</div>' : '<div class="card">' + U.vazio('haltere', 'Seu professor ainda não montou seu treino. Você vai receber um aviso quando estiver pronto.') + '</div>') +
-        '</div>';
+        '<div id="abasInicio"></div><div id="painelInicio"></div></div>';
+
+      function desenhar() {
+        $('#abasInicio', el).innerHTML = abas.length > 1 ? '<div class="abas" role="tablist">' + abas.map(function (a) {
+          return '<button type="button" role="tab" class="aba ' + (a.id === atual ? 'ativa' : '') + '" data-aba="' + esc(a.id) + '">' + esc(a.rotulo) + '</button>';
+        }).join('') + '</div>' : '';
+        $('#painelInicio', el).innerHTML = painel();
+      }
+      el.onclick = function (ev) {
+        var b = ev.target.closest('[data-aba]');
+        if (b) { atual = b.dataset.aba; gravarAba(atual); desenhar(); return; }
+        var c = ev.target.closest('[data-cat]');
+        if (c) { catBiblioteca = c.dataset.cat; desenhar(); }
+      };
+      desenhar();
     });
   }, AL);
 
   /* ================================================================
-   * Detalhe do treino
+   * Detalhe do treino (do plano ou da biblioteca)
    * ================================================================ */
+  function ultimoRecordeHtml(mc) {
+    if (!mc) return '';
+    return '<div class="ultimo-recorde">Última carga: <b>' + esc(mc.ultima.carga_txt) + '</b>' +
+      (mc.recorde ? ' · ' + ic('trofeu', 'p') + 'Recorde: <b>' + esc(mc.recorde.carga_txt) + '</b>' : '') + '</div>';
+  }
+
+  // o: { voltar, voltarTexto, ehDele(sessao), iniciar(sessao->promise), rotuloEx }
+  function telaDetalhe(el, t, sessoes, registros, o) {
+    var aberta = sessaoAberta(sessoes);
+    var mapa = window.Comunidade.mapaCargas(registros);
+    el.innerHTML = '<div class="pagina">' +
+      '<a class="voltar" href="#/inicio">' + ic('esquerda', 'p') + 'Início</a>' +
+      '<h1>' + esc(t.nome) + '</h1><p class="sub">' + (o.subtitulo || '') + t.exercicios.length + (o.biblioteca ? ' etapa' : ' exercício') + (t.exercicios.length === 1 ? '' : 's') + '</p>' +
+      (t.descricao ? '<div class="msg msg-aviso mb">' + esc(t.descricao) + '</div>' : '<div class="mb"></div>') +
+      t.exercicios.map(function (e, i) {
+        return '<div class="ex"><div class="ex-cab"><span class="ex-num">' + (i + 1) + '</span><div class="cresce">' +
+          '<div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e) + '</div>' +
+          ultimoRecordeHtml(mapa[chaveEx(e.exercicio)]) +
+          (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') +
+          '</div>' + linkVideo(e) + '</div></div>';
+      }).join('') +
+      '<div style="position:sticky;bottom:calc(var(--nav-h) + 12px);margin-top:16px">' +
+        (aberta && !o.ehDele(aberta)
+          ? '<div class="msg msg-aviso">Você está com o treino <b>' + esc(aberta.treino_nome) + '</b> em andamento. <a href="#/sessao/' + aberta.id + '">Continuar ou finalizar</a> antes de começar outro.</div>'
+          : aberta
+            ? '<a class="btn btn-ok btn-bloco btn-grande" href="#/sessao/' + aberta.id + '">' + ic('play', 'p') + 'Continuar treino</a>'
+            : '<button class="btn btn-primario btn-bloco btn-grande" id="btnIniciar">' + ic('play', 'p') + 'Iniciar treino</button>') +
+      '</div></div>';
+    var b = $('#btnIniciar', el);
+    if (b) b.onclick = function () {
+      b.disabled = true; b.textContent = 'Iniciando...';
+      o.iniciar().then(function (s) {
+        U.toast('Treino iniciado! Seu professor foi avisado. Bom treino! 🔥', 'ok');
+        App.ir('/sessao/' + s.id);
+      }).catch(function (e) { b.disabled = false; b.innerHTML = ic('play', 'p') + 'Iniciar treino'; U.erro(e); });
+    };
+  }
+
   App.rota('/treino/:id', function (el, params) {
     var p = eu();
-    return Promise.all([API.obterTreino(params.id), API.listarSessoes({ alunoId: p.id, limite: 400 })]).then(function (r) {
-      var t = r[0], sessoes = r[1];
+    return Promise.all([API.obterTreino(params.id), API.listarSessoes({ alunoId: p.id, limite: 400 }), API.listarRegistrosCarga(p.id).catch(function () { return []; })]).then(function (r) {
+      var t = r[0];
       if (!t) throw new Error('Treino não encontrado.');
-      var aberta = sessaoAberta(sessoes);
-      var ultimaCarga = {};
-      sessoes.forEach(function (s) {
-        var pr = s.progresso || {};
-        Object.keys(pr).forEach(function (k) {
-          var n = pr[k] && String(pr[k].nome || '').toLowerCase();
-          if (n && pr[k].carga && !ultimaCarga[n]) ultimaCarga[n] = pr[k].carga;
-        });
+      telaDetalhe(el, t, r[1], r[2], {
+        ehDele: function (s) { return s.treino_id === t.id; },
+        iniciar: function () { return API.iniciarSessao(t); }
       });
-      el.innerHTML = '<div class="pagina">' +
-        '<a class="voltar" href="#/inicio">' + ic('esquerda', 'p') + 'Meus treinos</a>' +
-        '<h1>' + esc(t.nome) + '</h1><p class="sub">' + t.exercicios.length + ' exercícios</p>' +
-        (t.descricao ? '<div class="msg msg-aviso mb">' + esc(t.descricao) + '</div>' : '<div class="mb"></div>') +
-        t.exercicios.map(function (e, i) {
-          return '<div class="ex"><div class="ex-cab"><span class="ex-num">' + (i + 1) + '</span><div class="cresce">' +
-            '<div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e) + '</div>' +
-            (ultimaCarga[e.exercicio.toLowerCase()] ? '<div class="sub peq" style="margin-top:6px">Última carga usada: <b style="color:var(--texto)">' + esc(ultimaCarga[e.exercicio.toLowerCase()]) + '</b></div>' : '') +
-            (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') +
-            '</div>' + linkVideo(e) + '</div></div>';
-        }).join('') +
-        '<div style="position:sticky;bottom:calc(var(--nav-h) + 12px);margin-top:16px">' +
-          (aberta && aberta.treino_id !== t.id
-            ? '<div class="msg msg-aviso">Você está com o treino <b>' + esc(aberta.treino_nome) + '</b> em andamento. <a href="#/sessao/' + aberta.id + '">Continuar ou finalizar</a> antes de começar outro.</div>'
-            : aberta
-              ? '<a class="btn btn-ok btn-bloco btn-grande" href="#/sessao/' + aberta.id + '">' + ic('play', 'p') + 'Continuar treino</a>'
-              : '<button class="btn btn-primario btn-bloco btn-grande" id="btnIniciar">' + ic('play', 'p') + 'Iniciar treino</button>') +
-        '</div></div>';
-      var b = $('#btnIniciar', el);
-      if (b) b.onclick = function () {
-        b.disabled = true; b.textContent = 'Iniciando...';
-        API.iniciarSessao(t).then(function (s) {
-          U.toast('Treino iniciado! Seu professor foi avisado. Bom treino! 🔥', 'ok');
-          App.ir('/sessao/' + s.id);
-        }).catch(function (e) { b.disabled = false; b.innerHTML = ic('play', 'p') + 'Iniciar treino'; U.erro(e); });
-      };
+    });
+  }, AL);
+
+  App.rota('/pronto/:id', function (el, params) {
+    var p = eu();
+    return Promise.all([API.obterProntoAluno(params.id), API.listarSessoes({ alunoId: p.id, limite: 400 }), API.listarRegistrosCarga(p.id).catch(function () { return []; })]).then(function (r) {
+      var m = r[0];
+      if (!m) throw new Error('Este treino não está mais disponível na biblioteca.');
+      telaDetalhe(el, m, r[1], r[2], {
+        biblioteca: true, subtitulo: (m.categoria ? m.categoria + ' · ' : ''),
+        ehDele: function (s) { return s.modelo_id === m.id; },
+        iniciar: function () { return API.iniciarSessaoPronto(m); }
+      });
     });
   }, AL);
 
@@ -147,17 +225,31 @@
    * Treino em andamento
    * ================================================================ */
   App.rota('/sessao/:id', function (el, params) {
+    var p = eu();
     return API.obterSessao(params.id).then(function (s) {
       if (!s) throw new Error('Treino não encontrado.');
       if (s.status !== 'em_andamento') { App.ir('/historico'); return; }
-      return (s.treino_id ? API.obterTreino(s.treino_id) : Promise.resolve(null)).then(function (t) {
-        if (!t) throw new Error('Este treino foi removido pelo professor. Cancele esta sessão no histórico.');
-        montarSessao(el, s, t);
+      var buscar = s.treino_id ? API.obterTreino(s.treino_id)
+        : s.modelo_id ? API.obterProntoAluno(s.modelo_id).then(function (m) {
+          // treino da biblioteca: os exercícios não têm id próprio, então usamos a posição
+          return m && { id: null, nome: m.nome, descricao: m.descricao, exercicios: (m.exercicios || []).map(function (e, i) { return Object.assign({ id: 'm' + i }, e); }) };
+        }) : Promise.resolve(null);
+      return Promise.all([buscar, API.listarRegistrosCarga(p.id).catch(function () { return []; })]).then(function (r) {
+        if (!r[0]) {
+          el.innerHTML = '<div class="pagina"><div class="msg msg-erro">' + (s.modelo_id ? 'Este treino da biblioteca não está mais disponível.' : 'Este treino foi removido pelo professor.') +
+            '</div><button class="btn btn-perigo mt" id="btnCancelarSem">Cancelar esta sessão</button></div>';
+          $('#btnCancelarSem', el).onclick = function () {
+            API.finalizarSessao(s.id, { status: 'cancelado', progresso: s.progresso || {} }).then(function () { App.ir('/inicio'); }).catch(U.erro);
+          };
+          return;
+        }
+        montarSessao(el, s, r[0], window.Comunidade.mapaCargas(r[1]));
       });
     });
   }, AL);
 
-  function montarSessao(el, sessao, treino) {
+  function montarSessao(el, sessao, treino, ultimas) {
+    ultimas = ultimas || {};
     var progresso = JSON.parse(JSON.stringify(sessao.progresso || {}));
     var chaveLocal = 'tf_sessao_' + sessao.id;
     try {
@@ -167,6 +259,9 @@
     treino.exercicios.forEach(function (e) {
       var p = progresso[e.id] = progresso[e.id] || {};
       p.nome = e.exercicio;
+      // carga automática: começa com a última que o aluno usou neste exercício (ele pode trocar)
+      var mc = ultimas[chaveEx(e.exercicio)];
+      if (!p.carga && mc) p.carga = mc.ultima.carga_txt;
       var n = numSeries(e.series);
       p.series = (p.series || []).slice(0, n);
       while (p.series.length < n) p.series.push(false);
@@ -193,7 +288,7 @@
             return '<button class="serie ' + (ok ? 'ok' : '') + '" data-serie="' + j + '" aria-label="Série ' + (j + 1) + '">' + (ok ? '✓' : j + 1) + '</button>';
           }).join('') + '</div>' +
           '<div class="carga-usada"><span class="sub peq">Carga que usei:</span><input data-carga placeholder="' + esc(e.carga || 'ex.: 20 kg') + '" value="' + esc(p.carga || '') + '" maxlength="40"></div>' +
-          '</div>';
+          ultimoRecordeHtml(ultimas[chaveEx(e.exercicio)]) + '</div>';
       }).join('') + '</div>' +
       '<div class="btns mt"><button class="btn btn-ok btn-grande cresce" id="btnFinalizar">' + ic('check', 'p') + 'Finalizar treino</button></div>' +
       '<div class="centro mt"><button class="btn btn-fantasma btn-peq" id="btnCancelar">Cancelar este treino</button></div>' +
@@ -315,9 +410,16 @@
         limparLocal();
         clearInterval(cron); pararDescanso();
         var min = U.duracaoMin(sessao.iniciado_em);
-        el.innerHTML = '<div class="pagina centro" style="padding-top:8vh"><div style="font-size:4rem">🏆</div><h1>Treino concluído!</h1>' +
-          '<p class="sub">' + esc(treino.nome) + ' · ' + U.duracaoTxt(min) + '</p><p class="sub">Seu professor recebeu o aviso. Descanse e se hidrate!</p>' +
-          '<div class="btns mt" style="justify-content:center"><a class="btn btn-primario" href="#/inicio">Voltar ao início</a><a class="btn" href="#/historico">Ver histórico</a></div></div>';
+        return API.recordesDaSessao(sessao.id).catch(function () { return []; }).then(function (recs) {
+          el.innerHTML = '<div class="pagina centro" style="padding-top:8vh"><div style="font-size:4rem">🏆</div><h1>Treino concluído!</h1>' +
+            '<p class="sub">' + esc(treino.nome) + ' · ' + U.duracaoTxt(min) + '</p>' +
+            (recs.length ? '<div class="mt"><h3>Novo recorde!</h3>' + recs.map(function (r) {
+              return '<div class="recorde-linha">' + ic('trofeu') + '<span><b>' + esc(r.exercicio) + '</b> · ' + esc(r.carga_txt) + '</span></div>';
+            }).join('') + '</div>' : '') +
+            '<p class="sub">Seu professor recebeu o aviso. Descanse e se hidrate!</p>' +
+            '<div class="btns mt" style="justify-content:center"><a class="btn btn-primario" href="#/inicio">Voltar ao início</a>' +
+            '<a class="btn" href="#/turma">Ver a turma</a><a class="btn" href="#/cargas">Minhas cargas</a></div></div>';
+        });
       });
     };
     $('#btnCancelar', el).onclick = function () {
@@ -416,7 +518,7 @@
           }).join('') + '</svg></div>';
       }
       el.innerHTML = '<div class="pagina"><h1>Minha evolução</h1><p class="sub mb">Avaliações físicas feitas pelo professor.</p>' +
-        grafico + window.tabelaAvaliacoes(lista, false) + '</div>';
+        window.Comunidade.abasEvolucao('/avaliacoes') + grafico + window.tabelaAvaliacoes(lista, false) + '</div>';
     });
   }, AL);
 

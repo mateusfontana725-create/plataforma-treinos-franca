@@ -33,6 +33,14 @@
     delete t.treino_exercicios;
     return t;
   }
+  // Mesma regra do banco: agrupa "Supino  Reto" e "supino reto"; a carga vale pelo primeiro número digitado.
+  function chaveExercicio(n) {
+    return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  function numeroDaCarga(t) {
+    var m = String(t || '').slice(0, 40).match(/(\d{1,6}(?:[.,]\d{1,2})?)/);
+    return m ? parseFloat(m[1].replace(',', '.')) : null;
+  }
   function numOuNulo(v) {
     if (v === '' || v === null || v === undefined) return null;
     var n = Number(String(v).replace(',', '.'));
@@ -202,7 +210,7 @@
       },
       salvarTreino: function (t) {
         var p = {
-          id: t.id || null, aluno_id: t.aluno_id, nome: t.nome, descricao: t.descricao || '',
+          id: t.id || null, aluno_id: t.aluno_id, nome: t.nome, descricao: t.descricao || '', aba: String(t.aba || '').trim().slice(0, 40),
           ordem: t.ordem || 0, ativo: t.ativo !== false,
           exercicios: (t.exercicios || []).map(function (e) {
             var o = {}; CAMPOS_EX.forEach(function (c) { o[c] = String(e[c] || ''); }); return o;
@@ -212,6 +220,13 @@
       },
       excluirTreino: function (id) {
         return sb.from('treinos').delete().eq('id', id).then(ok);
+      },
+      // Organização das abas do aluno: não conta como "treino atualizado", então o aluno não recebe aviso.
+      renomearAba: function (alunoId, de, para) {
+        return sb.from('treinos').update({ aba: String(para || '').trim().slice(0, 40) }).eq('aluno_id', alunoId).eq('aba', de).then(ok);
+      },
+      definirAba: function (treinoId, aba) {
+        return sb.from('treinos').update({ aba: String(aba || '').trim().slice(0, 40) }).eq('id', treinoId).then(ok);
       },
       reordenarTreinos: function (ids) {
         return Promise.all(ids.map(function (id, i) {
@@ -225,7 +240,7 @@
       },
       salvarModelo: function (m) {
         var d = {
-          nome: String(m.nome || '').trim(), categoria: m.categoria || '', descricao: m.descricao || '', atualizado_em: new Date().toISOString(),
+          nome: String(m.nome || '').trim(), categoria: m.categoria || '', descricao: m.descricao || '', publico: !!m.publico, atualizado_em: new Date().toISOString(),
           exercicios: (m.exercicios || []).map(function (e) { var o = {}; CAMPOS_EX.forEach(function (c) { if (e[c]) o[c] = String(e[c]); }); return o; })
         };
         if (!d.nome) return Promise.reject(new Error('Informe o nome do treino.'));
@@ -319,6 +334,63 @@
       },
       limparNotificacoes: function () {
         return sb.from('notificacoes').delete().eq('destinatario_id', perfil.id).eq('lida', true).then(ok);
+      },
+
+      /* ---- Cargas e recordes ---- */
+      listarRegistrosCarga: function (alunoId) {
+        return sb.from('registros_carga').select('*').eq('aluno_id', alunoId)
+          .order('feito_em', { ascending: false }).limit(3000).then(ok);
+      },
+      recordesDaSessao: function (sessaoId) {
+        return sb.from('registros_carga').select('exercicio, carga_txt, carga_kg').eq('sessao_id', sessaoId).eq('recorde', true).then(ok);
+      },
+
+      /* ---- Treinos da biblioteca, para o aluno escolher ---- */
+      listarProntosAluno: function () {
+        return sb.from('modelos_treino').select('*').eq('publico', true).order('categoria').order('nome').then(ok);
+      },
+      obterProntoAluno: function (id) {
+        return sb.from('modelos_treino').select('*').eq('id', id).eq('publico', true).maybeSingle().then(ok);
+      },
+      iniciarSessaoPronto: function (modelo) {
+        return sb.from('sessoes').insert({
+          aluno_id: perfil.id, treino_id: null, modelo_id: modelo.id, treino_nome: modelo.nome, status: 'em_andamento'
+        }).select().single().then(ok);
+      },
+
+      /* ---- Turmas e atividades ---- */
+      listarGrupos: function () {
+        return sb.from('grupos').select('*, grupo_membros(count)').order('nome').then(ok).then(function (l) {
+          return l.map(function (g) {
+            g.qtd_membros = (g.grupo_membros && g.grupo_membros[0] && g.grupo_membros[0].count) || 0;
+            delete g.grupo_membros;
+            return g;
+          });
+        });
+      },
+      salvarGrupo: function (g) {
+        var d = { nome: String(g.nome || '').trim(), descricao: String(g.descricao || '').trim() };
+        if (!d.nome) return Promise.reject(new Error('Informe o nome da turma.'));
+        return (g.id ? sb.from('grupos').update(d).eq('id', g.id).select('id') : sb.from('grupos').insert(d).select('id'))
+          .then(ok).then(function (r) {
+            if (!r || !r.length) throw new Error('Sem permissão para alterar esta turma.');
+            return r[0].id;
+          });
+      },
+      excluirGrupo: function (id) { return sb.from('grupos').delete().eq('id', id).then(ok); },
+      listarMembrosGrupo: function (id) { return sb.rpc('membros_grupo', { p_grupo: id }).then(ok); },
+      adicionarAoGrupo: function (grupoId, alunoIds) {
+        if (!alunoIds.length) return Promise.resolve();
+        return sb.from('grupo_membros').upsert(alunoIds.map(function (a) { return { grupo_id: grupoId, aluno_id: a }; }),
+          { onConflict: 'grupo_id,aluno_id', ignoreDuplicates: true }).then(ok);
+      },
+      removerDoGrupo: function (grupoId, alunoId) {
+        return sb.from('grupo_membros').delete().eq('grupo_id', grupoId).eq('aluno_id', alunoId).then(ok);
+      },
+      feedGrupo: function (id, limite) { return sb.rpc('feed_grupo', { p_grupo: id, p_limite: limite || 80 }).then(ok); },
+      feedComunidade: function (limite) { return sb.rpc('feed_comunidade', { p_limite: limite || 80 }).then(ok); },
+      definirCompartilhamento: function (ativo) {
+        return sb.rpc('atualizar_compartilhamento', { p_ativo: !!ativo }).then(ok).then(function () { perfil.compartilha_atividade = !!ativo; });
       },
 
       /* ---- Configurações (Telegram) ---- */
@@ -450,10 +522,88 @@
       return db;
     }
 
+    // Acrescenta o que as versões novas precisam (turmas, cargas, biblioteca) em bancos de demonstração antigos.
+    function completar(db) {
+      db.grupos = db.grupos || []; db.grupo_membros = db.grupo_membros || [];
+      db.registros_carga = db.registros_carga || []; db.atividades = db.atividades || [];
+      db.perfis.forEach(function (p) { if (p.compartilha_atividade === undefined) p.compartilha_atividade = true; });
+      db.treinos.forEach(function (t) { if (t.aba === undefined) t.aba = ''; });
+      db.sessoes.forEach(function (x) { if (x.modelo_id === undefined) x.modelo_id = null; });
+      db.modelos_treino = db.modelos_treino || [];
+      db.modelos_treino.forEach(function (m) { if (m.publico === undefined) m.publico = false; });
+      if (!db.modelos_treino.some(function (m) { return m.publico; })) {
+        [['Corrida leve - 30 minutos', 'Corrida', 'Ritmo em que dá para conversar. Hidrate-se antes e depois.',
+          [['Caminhada de aquecimento', '1', '5 min'], ['Corrida leve', '1', '20 min'], ['Caminhada para desacelerar', '1', '5 min']]],
+         ['Circuito funcional - 20 minutos', 'Funcional', '4 voltas, 40s de trabalho e 20s de descanso em cada estação.',
+          [['Agachamento livre', '4', '40s'], ['Flexão de braço', '4', '40s'], ['Burpee', '4', '40s'], ['Afundo alternado', '4', '40s'], ['Prancha', '4', '40s']]],
+         ['Alongamento completo', 'Alongamento', 'Segure cada posição sem dor, respirando fundo.',
+          [['Alongamento de posterior de coxa', '2', '30s'], ['Alongamento de quadríceps', '2', '30s'], ['Alongamento de peitoral', '2', '30s'], ['Posição da criança', '1', '60s']]]
+        ].forEach(function (m) {
+          db.modelos_treino.push({ id: uuid(), dono_id: null, nome: m[0], categoria: m[1], descricao: m[2], publico: true, criado_em: agoraISO(), atualizado_em: agoraISO(),
+            exercicios: m[3].map(function (e) { return { exercicio: e[0], series: e[1], repeticoes: e[2] }; }) });
+        });
+      }
+      // Exemplo para a demonstração: cargas, recordes, uma turma e atividades (só no banco de exemplo original)
+      var joao = 'a0000000-0000-4000-8000-000000000002', maria = 'a0000000-0000-4000-8000-000000000003', carlos = 'a0000000-0000-4000-8000-000000000004';
+      var admin = 'a0000000-0000-4000-8000-000000000001';
+      if (!db.grupos.length && !db.atividades.length && perfilPorId(db, joao) && perfilPorId(db, maria) && perfilPorId(db, carlos)) {
+        function primeiro(tid) { return db.treino_exercicios.filter(function (e) { return e.treino_id === tid; }).sort(function (a, b) { return a.ordem - b.ordem; })[0]; }
+        var cargas = [[8, '30 kg'], [1, '35 kg'], [10, '40 kg'], [3, '45 kg'], [5, '40 kg']];
+        db.sessoes.filter(function (x) { return x.aluno_id === joao && x.status === 'concluido'; }).forEach(function (x) {
+          var ex = x.treino_id && primeiro(x.treino_id);
+          var dias = Math.round((Date.now() - new Date(x.iniciado_em)) / 86400000);
+          var c = cargas.filter(function (k) { return k[0] === dias || k[0] === dias + 1 || k[0] === dias - 1; })[0];
+          if (ex && c) { var pr = {}; pr[ex.id] = { nome: ex.exercicio, carga: c[1], series: [true, true, true], feito: true }; x.progresso = pr; }
+        });
+        var agora = Date.now();
+        db.sessoes.push(
+          { id: uuid(), aluno_id: maria, treino_id: null, modelo_id: null, treino_nome: 'Full body', status: 'concluido', iniciado_em: new Date(agora - 4 * 3600000).toISOString(),
+            concluido_em: new Date(agora - 3.2 * 3600000).toISOString(), progresso: { m1: { nome: 'Agachamento com halter', carga: '12 kg', series: [true, true, true], feito: true } }, esforco: 7, comentario: '' },
+          { id: uuid(), aluno_id: carlos, treino_id: null, modelo_id: null, treino_nome: 'Corrida leve - 30 minutos', status: 'concluido', iniciado_em: new Date(agora - 2 * 3600000).toISOString(),
+            concluido_em: new Date(agora - 1.4 * 3600000).toISOString(), progresso: {}, esforco: 6, comentario: '' },
+          { id: uuid(), aluno_id: carlos, treino_id: null, modelo_id: null, treino_nome: 'Circuito funcional - 20 minutos', status: 'concluido', iniciado_em: diasAtras(1, 6),
+            concluido_em: new Date(new Date(diasAtras(1, 6)).getTime() + 25 * 60000).toISOString(), progresso: {}, esforco: 8, comentario: '' });
+        db.sessoes.filter(function (x) { return x.status === 'concluido'; })
+          .sort(function (a, b) { return a.iniciado_em.localeCompare(b.iniciado_em); })
+          .forEach(function (x) { registrarConclusao(db, x); });
+        var g = { id: uuid(), nome: 'Bombeiros', descricao: 'Turma do quartel: treinos em grupo e desafios da semana.', dono_id: admin, criado_em: agoraISO() };
+        db.grupos.push(g);
+        [joao, maria, carlos].forEach(function (a) { db.grupo_membros.push({ grupo_id: g.id, aluno_id: a, entrou_em: agoraISO() }); });
+      }
+      db.v3 = true;
+    }
+    // Espelha o gatilho do banco: grava as cargas do treino concluído, marca recordes e cria o item do feed.
+    function registrarConclusao(db, s) {
+      db.registros_carga = db.registros_carga.filter(function (r) { return r.sessao_id !== s.id; });
+      var pr = s.progresso && typeof s.progresso === 'object' ? s.progresso : {};
+      var quando = s.concluido_em || s.iniciado_em, feitos = 0;
+      Object.keys(pr).forEach(function (k) {
+        var v = pr[k] || {};
+        if (v.feito) feitos++;
+        var n = String(v.nome || '').trim(), c = String(v.carga || '').trim().slice(0, 60);
+        if (!n || !c) return;
+        var fez = v.feito || (Array.isArray(v.series) && v.series.indexOf(true) >= 0);
+        if (!fez) return;
+        var kg = numeroDaCarga(c), chave = chaveExercicio(n);
+        var antes = null;
+        db.registros_carga.forEach(function (r) {
+          if (r.aluno_id === s.aluno_id && r.chave === chave && r.carga_kg !== null && r.feito_em < quando && (antes === null || r.carga_kg > antes)) antes = r.carga_kg;
+        });
+        db.registros_carga.push({ id: uuid(), aluno_id: s.aluno_id, sessao_id: s.id, exercicio: n.slice(0, 200), chave: chave, carga_txt: c, carga_kg: kg,
+          recorde: kg !== null && antes !== null && kg > antes, feito_em: quando });
+      });
+      if (db.atividades.some(function (a) { return a.sessao_id === s.id; })) return;
+      db.atividades.push({ id: uuid(), aluno_id: s.aluno_id, sessao_id: s.id, titulo: String(s.treino_nome || '').slice(0, 120),
+        duracao_min: Math.max(1, Math.round((new Date(quando) - new Date(s.iniciado_em)) / 60000)), exercicios: feitos,
+        recordes: db.registros_carga.filter(function (r) { return r.sessao_id === s.id && r.recorde; }).slice(0, 5).map(function (r) { return { exercicio: r.exercicio, carga: r.carga_txt }; }),
+        criado_em: quando });
+    }
+
     function ler() {
       var db = null;
       try { db = JSON.parse(localStorage.getItem(CHAVE_DB) || 'null'); } catch (e) { db = null; }
-      if (!db || !db.perfis) { db = semente(); gravar(db, true); }
+      if (!db || !db.perfis) db = semente();
+      if (!db.v3) { completar(db); gravar(db, true); }
       return db;
     }
     function gravar(db, silencioso) {
@@ -528,6 +678,26 @@
       return c;
     }
     function podeVerAluno(alunoId) { return !!perfil && (perfil.id === alunoId || gerencia(alunoId)); }
+    function gerenciaGrupo(g) { return !!perfil && (perfil.papel === 'admin' || (ehEquipe() && g.dono_id === perfil.id)); }
+    function gruposVisiveis(db) {
+      return (db.grupos || []).filter(function (g) {
+        return perfil.papel === 'admin' || g.dono_id === perfil.id ||
+          db.grupo_membros.some(function (m) { return m.grupo_id === g.id && m.aluno_id === perfil.id; });
+      });
+    }
+    function exigirAcessoGrupo(db, id) {
+      if (!gruposVisiveis(db).some(function (g) { return g.id === id; })) throw new Error('Sem acesso a esta turma.');
+    }
+    // Quem desligou o compartilhamento só aparece para si mesmo.
+    function montarFeed(db, filtro, limite) {
+      return db.atividades.filter(function (a) {
+        var p = perfilPorId(db, a.aluno_id);
+        return p && p.ativo && (p.compartilha_atividade !== false || a.aluno_id === perfil.id) && filtro(a);
+      }).sort(function (a, b) { return b.criado_em.localeCompare(a.criado_em); }).slice(0, Math.min(limite || 80, 300)).map(function (a) {
+        return { id: a.id, aluno_id: a.aluno_id, aluno_nome: perfilPorId(db, a.aluno_id).nome, titulo: a.titulo, duracao_min: a.duracao_min,
+          exercicios: a.exercicios, recordes: a.recordes, criado_em: a.criado_em };
+      });
+    }
 
     // "envolve" executa a função com o banco e grava se ela mudou algo
     function exec(fn, mudou) {
@@ -639,6 +809,7 @@
           db.perfis.forEach(function (a) { if (a.professor_id === id) a.professor_id = destino; });
           db.biblioteca.forEach(function (b) { if (b.dono_id === id) b.dono_id = destino; });
           (db.modelos_treino || []).forEach(function (m) { if (m.dono_id === id) m.dono_id = destino; });
+          (db.grupos || []).forEach(function (g) { if (g.dono_id === id) g.dono_id = destino; });
           db.perfis = db.perfis.filter(function (x) { return x.id !== id; });
           db.notificacoes = db.notificacoes.filter(function (n) { return n.destinatario_id !== id; });
           delete db.senhas[id];
@@ -693,7 +864,7 @@
           db.perfis = db.perfis.filter(function (p) { return p.id !== id; });
           db.treinos = db.treinos.filter(function (t) { return t.aluno_id !== id; });
           db.treino_exercicios = db.treino_exercicios.filter(function (e) { return treinos.indexOf(e.treino_id) < 0; });
-          ['sessoes', 'mensagens', 'avaliacoes'].forEach(function (t) { db[t] = db[t].filter(function (r) { return r.aluno_id !== id; }); });
+          ['sessoes', 'mensagens', 'avaliacoes', 'grupo_membros', 'registros_carga', 'atividades'].forEach(function (t) { db[t] = (db[t] || []).filter(function (r) { return r.aluno_id !== id; }); });
           db.notificacoes = db.notificacoes.filter(function (n) { return n.aluno_id !== id && n.destinatario_id !== id; });
           delete db.senhas[id];
         }, true);
@@ -726,7 +897,7 @@
             reg = { id: uuid(), aluno_id: t.aluno_id, criado_em: agoraISO() };
             db.treinos.push(reg);
           }
-          reg.nome = t.nome.trim(); reg.descricao = t.descricao || ''; reg.ordem = t.ordem || 0;
+          reg.nome = t.nome.trim(); reg.descricao = t.descricao || ''; reg.ordem = t.ordem || 0; reg.aba = String(t.aba || '').trim().slice(0, 40);
           reg.ativo = t.ativo !== false; reg.atualizado_em = agoraISO();
           db.treino_exercicios = db.treino_exercicios.filter(function (e) { return e.treino_id !== reg.id; });
           var i = 0;
@@ -747,6 +918,19 @@
           db.treinos = db.treinos.filter(function (t) { return t.id !== id; });
           db.treino_exercicios = db.treino_exercicios.filter(function (e) { return e.treino_id !== id; });
           db.sessoes.forEach(function (s) { if (s.treino_id === id) s.treino_id = null; });
+        }, true);
+      },
+      renomearAba: function (alunoId, de, para) {
+        return exec(function (db) {
+          exigirGerencia(alunoId);
+          db.treinos.forEach(function (t) { if (t.aluno_id === alunoId && t.aba === de) t.aba = String(para || '').trim().slice(0, 40); });
+        }, true);
+      },
+      definirAba: function (treinoId, aba) {
+        return exec(function (db) {
+          var t = db.treinos.filter(function (x) { return x.id === treinoId; })[0];
+          exigirGerencia(t && t.aluno_id);
+          t.aba = String(aba || '').trim().slice(0, 40);
         }, true);
       },
       reordenarTreinos: function (ids) {
@@ -773,7 +957,7 @@
           var reg = m.id && db.modelos_treino.filter(function (x) { return x.id === m.id; })[0];
           if (reg && perfil.papel !== 'admin' && reg.dono_id !== perfil.id) throw new Error('Sem permissão: este treino pronto é da academia, só o administrador altera.');
           if (!reg) { reg = { id: uuid(), criado_em: agoraISO(), dono_id: perfil.id }; db.modelos_treino.push(reg); }
-          reg.nome = m.nome.trim(); reg.categoria = m.categoria || ''; reg.descricao = m.descricao || ''; reg.atualizado_em = agoraISO();
+          reg.nome = m.nome.trim(); reg.categoria = m.categoria || ''; reg.descricao = m.descricao || ''; reg.publico = !!m.publico; reg.atualizado_em = agoraISO();
           reg.exercicios = (m.exercicios || []).map(function (e) { var o = {}; CAMPOS_EX.forEach(function (c) { if (e[c]) o[c] = String(e[c]); }); return o; });
           return reg.id;
         }, true);
@@ -820,6 +1004,15 @@
           return s;
         }, true);
       },
+      iniciarSessaoPronto: function (modelo) {
+        return exec(function (db) {
+          var s = { id: uuid(), aluno_id: perfil.id, treino_id: null, modelo_id: modelo.id, treino_nome: modelo.nome, status: 'em_andamento',
+            iniciado_em: agoraISO(), concluido_em: null, progresso: {}, esforco: null, comentario: '' };
+          db.sessoes.push(s);
+          notificarEquipe(db, 'treino_iniciado', perfil.nome + ' começou um treino', modelo.nome + ' · ' + hhmm(s.iniciado_em), perfil.id);
+          return s;
+        }, true);
+      },
       obterSessao: function (id) {
         return exec(function (db) {
           var s = db.sessoes.filter(function (x) { return x.id === id; })[0];
@@ -845,6 +1038,7 @@
             var nome = (perfilPorId(db, s.aluno_id) || {}).nome || 'Aluno';
             notificarEquipe(db, 'treino_concluido', nome + ' concluiu o treino',
               s.treino_nome + ' · ' + min + ' min' + (s.esforco ? ' · esforço ' + s.esforco + '/10' : '') + (s.comentario ? ' · "' + s.comentario.slice(0, 140) + '"' : ''), s.aluno_id);
+            registrarConclusao(db, s);
           }
         }, true);
       },
@@ -934,6 +1128,114 @@
         }, true);
       },
 
+      /* ---- Cargas e recordes ---- */
+      listarRegistrosCarga: function (alunoId) {
+        return exec(function (db) {
+          if (!podeVerAluno(alunoId)) return [];
+          return db.registros_carga.filter(function (r) { return r.aluno_id === alunoId; }).sort(function (a, b) { return b.feito_em.localeCompare(a.feito_em); });
+        });
+      },
+      recordesDaSessao: function (sessaoId) {
+        return exec(function (db) {
+          return db.registros_carga.filter(function (r) { return r.sessao_id === sessaoId && r.recorde && podeVerAluno(r.aluno_id); });
+        });
+      },
+
+      /* ---- Treinos da biblioteca, para o aluno escolher ---- */
+      listarProntosAluno: function () {
+        return exec(function (db) {
+          var eu = perfilPorId(db, perfil.id) || {};
+          return db.modelos_treino.filter(function (m) {
+            var dono = perfilPorId(db, m.dono_id);
+            return m.publico && (!m.dono_id || (dono && dono.papel === 'admin') || m.dono_id === eu.professor_id);
+          }).sort(function (a, b) { return a.categoria.localeCompare(b.categoria) || a.nome.localeCompare(b.nome); });
+        });
+      },
+      obterProntoAluno: function (id) {
+        return api.listarProntosAluno().then(function (l) { return l.filter(function (m) { return m.id === id; })[0] || null; });
+      },
+
+      /* ---- Turmas e atividades ---- */
+      listarGrupos: function () {
+        return exec(function (db) {
+          return gruposVisiveis(db).map(function (g) {
+            return Object.assign({}, g, { qtd_membros: db.grupo_membros.filter(function (m) { return m.grupo_id === g.id; }).length });
+          }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+        });
+      },
+      salvarGrupo: function (g) {
+        return exec(function (db) {
+          exigirEquipe();
+          var nome = String(g.nome || '').trim();
+          if (!nome) throw new Error('Informe o nome da turma.');
+          var reg = g.id && db.grupos.filter(function (x) { return x.id === g.id; })[0];
+          if (reg && !gerenciaGrupo(reg)) throw new Error('Sem permissão para alterar esta turma.');
+          if (!reg) { reg = { id: uuid(), dono_id: perfil.id, criado_em: agoraISO() }; db.grupos.push(reg); }
+          reg.nome = nome.slice(0, 60); reg.descricao = String(g.descricao || '').trim().slice(0, 300);
+          return reg.id;
+        }, true);
+      },
+      excluirGrupo: function (id) {
+        return exec(function (db) {
+          var g = db.grupos.filter(function (x) { return x.id === id; })[0];
+          if (!g || !gerenciaGrupo(g)) return;
+          db.grupos = db.grupos.filter(function (x) { return x.id !== id; });
+          db.grupo_membros = db.grupo_membros.filter(function (m) { return m.grupo_id !== id; });
+        }, true);
+      },
+      listarMembrosGrupo: function (id) {
+        return exec(function (db) {
+          exigirAcessoGrupo(db, id);
+          return db.grupo_membros.filter(function (m) { return m.grupo_id === id; }).map(function (m) { return perfilPorId(db, m.aluno_id); })
+            .filter(function (p) { return p && p.ativo; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); })
+            .map(function (p) {
+              var mostra = p.compartilha_atividade !== false || p.id === perfil.id;
+              var ult = mostra ? db.atividades.filter(function (a) { return a.aluno_id === p.id; }).map(function (a) { return a.criado_em; }).sort().pop() : null;
+              return { id: p.id, nome: p.nome, compartilha: p.compartilha_atividade !== false, ultimo_treino: ult || null };
+            });
+        });
+      },
+      adicionarAoGrupo: function (grupoId, alunoIds) {
+        return exec(function (db) {
+          var g = db.grupos.filter(function (x) { return x.id === grupoId; })[0];
+          if (!g || !gerenciaGrupo(g)) throw new Error('Sem permissão para alterar esta turma.');
+          alunoIds.forEach(function (a) {
+            var p = perfilPorId(db, a);
+            if (!p || p.papel !== 'aluno' || !(perfil.papel === 'admin' || gerencia(a))) throw new Error('Sem permissão para incluir este aluno.');
+          });
+          alunoIds.forEach(function (a) {
+            if (!db.grupo_membros.some(function (m) { return m.grupo_id === grupoId && m.aluno_id === a; })) db.grupo_membros.push({ grupo_id: grupoId, aluno_id: a, entrou_em: agoraISO() });
+          });
+        }, true);
+      },
+      removerDoGrupo: function (grupoId, alunoId) {
+        return exec(function (db) {
+          var g = db.grupos.filter(function (x) { return x.id === grupoId; })[0];
+          if (!g || !gerenciaGrupo(g)) return;
+          db.grupo_membros = db.grupo_membros.filter(function (m) { return !(m.grupo_id === grupoId && m.aluno_id === alunoId); });
+        }, true);
+      },
+      feedGrupo: function (id, limite) {
+        return exec(function (db) {
+          exigirAcessoGrupo(db, id);
+          var membros = db.grupo_membros.filter(function (m) { return m.grupo_id === id; }).map(function (m) { return m.aluno_id; });
+          return montarFeed(db, function (a) { return membros.indexOf(a.aluno_id) >= 0; }, limite);
+        });
+      },
+      feedComunidade: function (limite) {
+        return exec(function (db) {
+          var ids = gruposVisiveis(db).map(function (g) { return g.id; });
+          var membros = db.grupo_membros.filter(function (m) { return ids.indexOf(m.grupo_id) >= 0; }).map(function (m) { return m.aluno_id; });
+          return montarFeed(db, function (a) { return a.aluno_id === perfil.id || membros.indexOf(a.aluno_id) >= 0; }, limite);
+        });
+      },
+      definirCompartilhamento: function (ativo) {
+        return exec(function (db) {
+          perfilPorId(db, perfil.id).compartilha_atividade = !!ativo;
+          perfil.compartilha_atividade = !!ativo;
+        }, true);
+      },
+
       obterConfigPublica: function () { return exec(function (db) { return db.config_publica || {}; }); },
       salvarConfigPublica: function (o) {
         return exec(function (db) { exigirAdmin(); db.config_publica = Object.assign(db.config_publica || {}, o); }, true);
@@ -956,4 +1258,6 @@
 
   window.API = MODO_DEMO ? criarApiDemo() : criarApiSupabase();
   window.API.emailDoUsuario = emailDoUsuario;
+  window.API.chaveExercicio = chaveExercicio;
+  window.API.numeroDaCarga = numeroDaCarga;
 })();

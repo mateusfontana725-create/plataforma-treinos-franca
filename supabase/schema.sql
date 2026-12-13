@@ -394,6 +394,7 @@ begin
   update public.perfis set professor_id = v_dest where professor_id = p_id;
   update public.biblioteca set dono_id = v_dest where dono_id = p_id;
   update public.modelos_treino set dono_id = v_dest where dono_id = p_id;
+  update public.grupos set dono_id = v_dest where dono_id = p_id;
   delete from auth.users where id = p_id;
 end;
 $$;
@@ -481,14 +482,16 @@ begin
   if coalesce(trim(p ->> 'nome'), '') = '' then raise exception 'Informe o nome do treino.'; end if;
 
   if v_id is null then
-    insert into public.treinos (aluno_id, nome, descricao, ordem, ativo)
+    insert into public.treinos (aluno_id, nome, descricao, ordem, ativo, aba)
     values ((p ->> 'aluno_id')::uuid, trim(p ->> 'nome'), coalesce(p ->> 'descricao', ''),
-            coalesce((p ->> 'ordem')::int, 0), coalesce((p ->> 'ativo')::boolean, true))
+            coalesce((p ->> 'ordem')::int, 0), coalesce((p ->> 'ativo')::boolean, true),
+            left(trim(coalesce(p ->> 'aba', '')), 40))
     returning id into v_id;
   else
     update public.treinos set
       nome = trim(p ->> 'nome'), descricao = coalesce(p ->> 'descricao', ''),
       ordem = coalesce((p ->> 'ordem')::int, ordem), ativo = coalesce((p ->> 'ativo')::boolean, ativo),
+      aba = case when p ? 'aba' then left(trim(coalesce(p ->> 'aba', '')), 40) else aba end,
       atualizado_em = now()
     where id = v_id;
     if not found then raise exception 'Treino não encontrado.'; end if;
@@ -824,4 +827,338 @@ begin
      {"exercicio":"Cadeira extensora","series":"3","repeticoes":"15","descanso":"45s"},
      {"exercicio":"Mesa flexora","series":"3","repeticoes":"12","descanso":"45s"},
      {"exercicio":"Panturrilha em pé","series":"4","repeticoes":"20","descanso":"30s"}]'::jsonb);
+end $$;
+
+
+-- =====================================================================
+-- COMUNIDADE, CARGAS E TREINOS DA BIBLIOTECA  (rodar de novo é seguro)
+--   • histórico de cargas e recordes por exercício (registro automático)
+--   • turmas (grupos) com feed de atividades, no estilo "Strava"
+--   • treinos prontos publicados para os alunos escolherem
+--   • abas personalizadas nos treinos do aluno
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- Colunas novas
+-- ---------------------------------------------------------------------
+-- o aluno escolhe se aparece nas atividades da turma
+alter table public.perfis add column if not exists compartilha_atividade boolean not null default true;
+-- aba personalizada do treino no perfil do aluno ('' = aba padrão "Meu treino")
+alter table public.treinos add column if not exists aba text not null default '';
+-- treino pronto publicado: aparece na biblioteca dos alunos
+alter table public.modelos_treino add column if not exists publico boolean not null default false;
+-- sessão feita a partir de um treino pronto da biblioteca (treino_id fica nulo)
+alter table public.sessoes add column if not exists modelo_id uuid references public.modelos_treino (id) on delete set null;
+
+-- ---------------------------------------------------------------------
+-- Tabelas
+-- ---------------------------------------------------------------------
+create table if not exists public.grupos (
+  id         uuid primary key default gen_random_uuid(),
+  nome       text not null check (length(trim(nome)) between 1 and 60),
+  descricao  text not null default '' check (length(descricao) <= 300),
+  dono_id    uuid references public.perfis (id) on delete set null default auth.uid(),
+  criado_em  timestamptz not null default now()
+);
+
+create table if not exists public.grupo_membros (
+  grupo_id  uuid not null references public.grupos (id) on delete cascade,
+  aluno_id  uuid not null references public.perfis (id) on delete cascade,
+  entrou_em timestamptz not null default now(),
+  primary key (grupo_id, aluno_id)
+);
+create index if not exists grupo_membros_aluno_idx on public.grupo_membros (aluno_id);
+
+-- Uma linha por exercício com carga, criada sozinha quando o aluno conclui o treino.
+create table if not exists public.registros_carga (
+  id        uuid primary key default gen_random_uuid(),
+  aluno_id  uuid not null references public.perfis (id) on delete cascade,
+  sessao_id uuid not null references public.sessoes (id) on delete cascade,
+  exercicio text not null,
+  chave     text not null,          -- nome sem acento/maiúscula, para agrupar "Supino reto" = "supino  reto"
+  carga_txt text not null,          -- como o aluno digitou ("20 kg cada lado")
+  carga_kg  numeric,                -- primeiro número do texto (nulo se não houver)
+  recorde   boolean not null default false,   -- bateu o recorde anterior naquele dia
+  feito_em  timestamptz not null default now()
+);
+create index if not exists registros_carga_aluno_idx on public.registros_carga (aluno_id, chave, feito_em desc);
+create index if not exists registros_carga_sessao_idx on public.registros_carga (sessao_id);
+
+-- Feed da turma: um item por treino concluído.
+create table if not exists public.atividades (
+  id          uuid primary key default gen_random_uuid(),
+  aluno_id    uuid not null references public.perfis (id) on delete cascade,
+  sessao_id   uuid unique references public.sessoes (id) on delete cascade,
+  titulo      text not null,
+  duracao_min int,
+  exercicios  int not null default 0,
+  recordes    jsonb not null default '[]'::jsonb,   -- [{ "exercicio": "...", "carga": "..." }]
+  criado_em   timestamptz not null default now()
+);
+create index if not exists atividades_aluno_idx on public.atividades (aluno_id, criado_em desc);
+create index if not exists atividades_data_idx on public.atividades (criado_em desc);
+
+-- ---------------------------------------------------------------------
+-- Funções auxiliares
+-- ---------------------------------------------------------------------
+create or replace function public.chave_exercicio(p text) returns text
+language sql immutable set search_path = public as $$
+  select regexp_replace(trim(translate(lower(coalesce(p, '')),
+    'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')), '\s+', ' ', 'g');
+$$;
+
+-- Primeiro número do texto da carga: "22,5 kg" -> 22.5 ; "peso corporal" -> nulo
+create or replace function public.numero_da_carga(p text) returns numeric
+language sql immutable set search_path = public as $$
+  select replace((regexp_match(left(coalesce(p, ''), 40), '(\d{1,6}(?:[.,]\d{1,2})?)'))[1], ',', '.')::numeric;
+$$;
+
+create or replace function public.gerencia_grupo(p_grupo uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.eh_admin() or exists (
+    select 1 from public.grupos g where g.id = p_grupo and g.dono_id = auth.uid() and public.eh_equipe());
+$$;
+
+-- Turmas que a pessoa logada enxerga: admin todas; professor as que criou; aluno as que participa.
+create or replace function public.grupos_visiveis() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select g.id from public.grupos g where public.eh_admin() or g.dono_id = auth.uid()
+  union
+  select gm.grupo_id from public.grupo_membros gm where gm.aluno_id = auth.uid() and public.eu_ativo();
+$$;
+
+-- Grava as cargas de uma sessão concluída e marca os recordes (só vale carga maior que a melhor anterior).
+create or replace function public._registrar_cargas(p_sessao uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  s public.sessoes;
+  k text; v jsonb;
+  n text; c text; kg numeric; antes numeric; fez boolean;
+begin
+  select * into s from public.sessoes where id = p_sessao and status = 'concluido';
+  if not found then return; end if;
+  delete from public.registros_carga where sessao_id = p_sessao;
+  if jsonb_typeof(s.progresso) <> 'object' then return; end if;
+
+  for k, v in select * from jsonb_each(s.progresso) loop
+    n := trim(coalesce(v ->> 'nome', ''));
+    c := left(trim(coalesce(v ->> 'carga', '')), 60);
+    if n = '' or c = '' then continue; end if;
+    -- só conta se o aluno fez pelo menos uma série desse exercício
+    fez := lower(coalesce(v ->> 'feito', '')) = 'true'
+        or (jsonb_typeof(v -> 'series') = 'array' and (v -> 'series') @> 'true'::jsonb);
+    if not fez then continue; end if;
+    kg := public.numero_da_carga(c);
+    select max(r.carga_kg) into antes from public.registros_carga r
+      where r.aluno_id = s.aluno_id and r.chave = public.chave_exercicio(n)
+        and r.feito_em < coalesce(s.concluido_em, s.iniciado_em);
+    insert into public.registros_carga (aluno_id, sessao_id, exercicio, chave, carga_txt, carga_kg, recorde, feito_em)
+    values (s.aluno_id, p_sessao, left(n, 200), public.chave_exercicio(n), c, kg,
+            kg is not null and antes is not null and kg > antes, coalesce(s.concluido_em, s.iniciado_em));
+  end loop;
+end;
+$$;
+
+-- Cria o item do feed (e depende de _registrar_cargas ter rodado antes, para listar os recordes).
+create or replace function public._publicar_atividade(p_sessao uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  s public.sessoes;
+  v_rec jsonb; v_feitos int := 0; v_min int;
+begin
+  select * into s from public.sessoes where id = p_sessao and status = 'concluido';
+  if not found then return; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('exercicio', x.exercicio, 'carga', x.carga_txt)), '[]'::jsonb) into v_rec
+    from (select exercicio, carga_txt from public.registros_carga
+          where sessao_id = p_sessao and recorde order by exercicio limit 5) x;
+  if jsonb_typeof(s.progresso) = 'object' then
+    select count(*) into v_feitos from jsonb_each(s.progresso) e where lower(coalesce(e.value ->> 'feito', '')) = 'true';
+  end if;
+  v_min := greatest(1, round(extract(epoch from (coalesce(s.concluido_em, now()) - s.iniciado_em)) / 60));
+  insert into public.atividades (aluno_id, sessao_id, titulo, duracao_min, exercicios, recordes, criado_em)
+  values (s.aluno_id, p_sessao, left(s.treino_nome, 120), v_min, v_feitos, v_rec, coalesce(s.concluido_em, now()))
+  on conflict (sessao_id) do nothing;
+end;
+$$;
+
+create or replace function public.ao_concluir_sessao() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  -- nunca impede o aluno de concluir o treino
+  begin
+    perform public._registrar_cargas(new.id);
+    perform public._publicar_atividade(new.id);
+  exception when others then
+    raise warning 'Registro de cargas/atividade: %', sqlerrm;
+  end;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sessao_concluida on public.sessoes;
+create trigger trg_sessao_concluida after update of status on public.sessoes
+  for each row when (new.status = 'concluido' and old.status is distinct from 'concluido')
+  execute function public.ao_concluir_sessao();
+
+-- Treinos concluídos antes desta atualização entram no histórico (em ordem, para os recordes fazerem sentido).
+do $$
+declare r record;
+begin
+  for r in select id from public.sessoes s
+           where s.status = 'concluido'
+             and not exists (select 1 from public.atividades a where a.sessao_id = s.id)
+           order by coalesce(s.concluido_em, s.iniciado_em)
+  loop
+    perform public._registrar_cargas(r.id);
+    perform public._publicar_atividade(r.id);
+  end loop;
+end $$;
+
+-- Integrantes de uma turma (só nome: o resto do cadastro continua privado).
+create or replace function public.membros_grupo(p_grupo uuid)
+returns table (id uuid, nome text, compartilha boolean, ultimo_treino timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  if not (p_grupo in (select public.grupos_visiveis())) then raise exception 'Sem acesso a esta turma.'; end if;
+  return query
+    select p.id, p.nome, p.compartilha_atividade,
+           case when p.compartilha_atividade or p.id = auth.uid()
+                then (select max(a.criado_em) from public.atividades a where a.aluno_id = p.id) end
+    from public.grupo_membros gm join public.perfis p on p.id = gm.aluno_id
+    where gm.grupo_id = p_grupo and p.ativo
+    order by p.nome;
+end;
+$$;
+
+-- Atividades de uma turma. Quem desligou o compartilhamento só aparece para si mesmo.
+create or replace function public.feed_grupo(p_grupo uuid, p_limite int default 80)
+returns table (id uuid, aluno_id uuid, aluno_nome text, titulo text, duracao_min int, exercicios int, recordes jsonb, criado_em timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  if not (p_grupo in (select public.grupos_visiveis())) then raise exception 'Sem acesso a esta turma.'; end if;
+  return query
+    select a.id, a.aluno_id, p.nome, a.titulo, a.duracao_min, a.exercicios, a.recordes, a.criado_em
+    from public.atividades a join public.perfis p on p.id = a.aluno_id
+    where p.ativo and (p.compartilha_atividade or a.aluno_id = auth.uid())
+      and a.aluno_id in (select gm.aluno_id from public.grupo_membros gm where gm.grupo_id = p_grupo)
+    order by a.criado_em desc
+    limit least(greatest(coalesce(p_limite, 80), 1), 300);
+end;
+$$;
+
+-- Atividades de todas as turmas da pessoa (mais as próprias).
+create or replace function public.feed_comunidade(p_limite int default 80)
+returns table (id uuid, aluno_id uuid, aluno_nome text, titulo text, duracao_min int, exercicios int, recordes jsonb, criado_em timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  return query
+    select a.id, a.aluno_id, p.nome, a.titulo, a.duracao_min, a.exercicios, a.recordes, a.criado_em
+    from public.atividades a join public.perfis p on p.id = a.aluno_id
+    where p.ativo and (
+      a.aluno_id = auth.uid()
+      or (p.compartilha_atividade and a.aluno_id in (
+            select gm.aluno_id from public.grupo_membros gm where gm.grupo_id in (select public.grupos_visiveis()))))
+    order by a.criado_em desc
+    limit least(greatest(coalesce(p_limite, 80), 1), 300);
+end;
+$$;
+
+create or replace function public.atualizar_compartilhamento(p_ativo boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not public.eu_ativo() then raise exception 'Sem permissão.'; end if;
+  update public.perfis set compartilha_atividade = coalesce(p_ativo, true) where id = auth.uid();
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- Segurança (RLS)
+-- ---------------------------------------------------------------------
+alter table public.grupos          enable row level security;
+alter table public.grupo_membros   enable row level security;
+alter table public.registros_carga enable row level security;
+alter table public.atividades      enable row level security;
+
+drop policy if exists grupos_ler on public.grupos;
+drop policy if exists grupos_criar on public.grupos;
+drop policy if exists grupos_editar on public.grupos;
+drop policy if exists grupos_apagar on public.grupos;
+-- "dono_id = auth.uid()" direto na regra: sem isso, gravar com RETURNING falha (a função não enxerga a linha recém-criada)
+create policy grupos_ler on public.grupos for select using (dono_id = auth.uid() or id in (select public.grupos_visiveis()));
+create policy grupos_criar on public.grupos for insert with check (public.eh_equipe() and dono_id = auth.uid());
+create policy grupos_editar on public.grupos for update using (public.gerencia_grupo(id)) with check (public.gerencia_grupo(id));
+create policy grupos_apagar on public.grupos for delete using (public.gerencia_grupo(id));
+
+-- integrantes: professor só põe os alunos dele; administrador põe qualquer aluno
+drop policy if exists grupo_membros_ler on public.grupo_membros;
+drop policy if exists grupo_membros_criar on public.grupo_membros;
+drop policy if exists grupo_membros_apagar on public.grupo_membros;
+create policy grupo_membros_ler on public.grupo_membros for select using (grupo_id in (select public.grupos_visiveis()));
+create policy grupo_membros_criar on public.grupo_membros for insert with check (
+  public.gerencia_grupo(grupo_id)
+  and exists (select 1 from public.perfis a where a.id = aluno_id and a.papel = 'aluno')
+  and (public.eh_admin() or public.gerencia_aluno(aluno_id))
+);
+create policy grupo_membros_apagar on public.grupo_membros for delete using (public.gerencia_grupo(grupo_id));
+
+-- cargas e atividades: só leitura (quem grava são os gatilhos). Aluno vê as suas; professor/admin, as dos alunos deles.
+drop policy if exists registros_carga_ler on public.registros_carga;
+create policy registros_carga_ler on public.registros_carga for select using (aluno_id = auth.uid() or public.gerencia_aluno(aluno_id));
+drop policy if exists atividades_ler on public.atividades;
+create policy atividades_ler on public.atividades for select using (aluno_id = auth.uid() or public.gerencia_aluno(aluno_id));
+
+-- treinos prontos publicados: o aluno vê os da academia e os do professor dele
+drop policy if exists modelos_aluno_ler on public.modelos_treino;
+create policy modelos_aluno_ler on public.modelos_treino for select using (
+  publico and public.eu_ativo()
+  and (dono_id is null or public.eh_perfil_admin(dono_id) or dono_id = public.meu_professor())
+);
+
+-- ---------------------------------------------------------------------
+-- Permissões
+-- ---------------------------------------------------------------------
+grant select, insert, update, delete on public.grupos, public.grupo_membros to authenticated;
+grant select on public.registros_carga, public.atividades to authenticated;
+revoke insert, update, delete on public.registros_carga, public.atividades from authenticated, anon;
+
+revoke execute on function public._registrar_cargas(uuid) from public, anon, authenticated;
+revoke execute on function public._publicar_atividade(uuid) from public, anon, authenticated;
+revoke execute on function public.membros_grupo(uuid) from public, anon;
+revoke execute on function public.feed_grupo(uuid, int) from public, anon;
+revoke execute on function public.feed_comunidade(int) from public, anon;
+revoke execute on function public.atualizar_compartilhamento(boolean) from public, anon;
+grant execute on function public.gerencia_grupo(uuid) to authenticated;
+grant execute on function public.grupos_visiveis() to authenticated;
+grant execute on function public.membros_grupo(uuid) to authenticated;
+grant execute on function public.feed_grupo(uuid, int) to authenticated;
+grant execute on function public.feed_comunidade(int) to authenticated;
+grant execute on function public.atualizar_compartilhamento(boolean) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Treinos da biblioteca de exemplo (corrida, funcional, alongamento). Só entram se ainda não existirem.
+-- São da academia e já saem publicados para os alunos; edite ou apague à vontade.
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if exists (select 1 from public.modelos_treino where publico) then return; end if;
+  insert into public.modelos_treino (dono_id, nome, categoria, descricao, publico, exercicios) values
+  (null, 'Corrida leve - 30 minutos', 'Corrida', 'Ritmo em que dá para conversar. Hidrate-se antes e depois.', true,
+   '[{"exercicio":"Caminhada de aquecimento","series":"1","repeticoes":"5 min"},
+     {"exercicio":"Corrida leve","series":"1","repeticoes":"20 min","observacao":"Ritmo confortável, respiração controlada"},
+     {"exercicio":"Caminhada para desacelerar","series":"1","repeticoes":"5 min"}]'::jsonb),
+  (null, 'Circuito funcional - 20 minutos', 'Funcional', '4 voltas, 40s de trabalho e 20s de descanso em cada estação.', true,
+   '[{"exercicio":"Agachamento livre","series":"4","repeticoes":"40s","descanso":"20s"},
+     {"exercicio":"Flexão de braço","series":"4","repeticoes":"40s","descanso":"20s"},
+     {"exercicio":"Burpee","series":"4","repeticoes":"40s","descanso":"20s"},
+     {"exercicio":"Afundo alternado","series":"4","repeticoes":"40s","descanso":"20s"},
+     {"exercicio":"Prancha","series":"4","repeticoes":"40s","descanso":"20s"}]'::jsonb),
+  (null, 'Alongamento completo', 'Alongamento', 'Segure cada posição sem dor, respirando fundo.', true,
+   '[{"exercicio":"Alongamento de posterior de coxa","series":"2","repeticoes":"30s"},
+     {"exercicio":"Alongamento de quadríceps","series":"2","repeticoes":"30s"},
+     {"exercicio":"Alongamento de peitoral","series":"2","repeticoes":"30s"},
+     {"exercicio":"Alongamento de ombros","series":"2","repeticoes":"30s"},
+     {"exercicio":"Posição da criança","series":"1","repeticoes":"60s"}]'::jsonb);
 end $$;

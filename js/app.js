@@ -42,6 +42,8 @@
     whats: '<path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8c-1-.4-1.9-1.3-2.3-2.3l.8-1-1-2Z"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
     regua: '<path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4Z"/><path d="m7.5 10.5 2 2M10.5 7.5l2 2M13.5 4.5l2 2M4.5 13.5l2 2"/>',
+    trofeu: '<path d="M8 21h8M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+    turma: '<circle cx="12" cy="7" r="3"/><circle cx="5" cy="10" r="2.2"/><circle cx="19" cy="10" r="2.2"/><path d="M7 20c0-3.3 2.2-5 5-5s5 1.7 5 5M1.5 18c0-2.4 1.4-3.8 3.5-4M22.5 18c0-2.4-1.4-3.8-3.5-4"/>',
     impressora: '<path d="M6 9V2h12v7"/><rect x="6" y="14" width="12" height="8"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>'
   };
   function ic(nome, cls) {
@@ -273,19 +275,19 @@
   function itensNav(p) {
     if (p.papel === 'admin') {
       return [
-        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Alunos'], ['/professores', 'usuario', 'Equipe'],
+        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Alunos'], ['/turmas', 'turma', 'Turmas'], ['/professores', 'usuario', 'Equipe'],
         ['/mensagens', 'chat', 'Mensagens', 'mensagens'], ['/modelos', 'livro', 'Biblioteca']
       ];
     }
     if (p.papel === 'professor') {
       return [
-        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Meus alunos'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
+        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Meus alunos'], ['/turmas', 'turma', 'Turmas'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
         ['/modelos', 'livro', 'Biblioteca'], ['/notificacoes', 'sino', 'Avisos', 'notificacoes']
       ];
     }
     return [
-      ['/inicio', 'casa', 'Início'], ['/historico', 'historico', 'Histórico'], ['/chat', 'chat', 'Professor', 'mensagens'],
-      ['/avaliacoes', 'grafico', 'Evolução'], ['/perfil', 'usuario', 'Perfil']
+      ['/inicio', 'casa', 'Início'], ['/turma', 'turma', 'Turma'], ['/historico', 'historico', 'Histórico'], ['/chat', 'chat', 'Professor', 'mensagens'],
+      ['/cargas', 'trofeu', 'Evolução']
     ];
   }
 
@@ -317,7 +319,7 @@
     $$('#nav a').forEach(function (a) {
       var r = a.dataset.rota;
       a.classList.toggle('ativo', caminho === r || caminho.indexOf(r + '/') === 0 ||
-        (r === '/alunos' && caminho.indexOf('/aluno/') === 0) || (r === '/professores' && caminho.indexOf('/professor/') === 0) || (r === '/modelos' && caminho === '/biblioteca') || (r === '/inicio' && /^\/(treino|sessao)\//.test(caminho)));
+        (r === '/alunos' && caminho.indexOf('/aluno/') === 0) || (r === '/professores' && caminho.indexOf('/professor/') === 0) || (r === '/modelos' && caminho === '/biblioteca') || (r === '/inicio' && /^\/(treino|sessao|pronto)\//.test(caminho)) || (r === '/cargas' && caminho === '/avaliacoes'));
     });
   }
 

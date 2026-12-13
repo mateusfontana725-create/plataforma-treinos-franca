@@ -301,7 +301,7 @@
   /* ================================================================
    * Página do aluno (abas)
    * ================================================================ */
-  var ABAS_ALUNO = [['treinos', 'Treinos', 'haltere'], ['historico', 'Histórico', 'historico'], ['avaliacoes', 'Avaliações', 'regua'],
+  var ABAS_ALUNO = [['treinos', 'Treinos', 'haltere'], ['historico', 'Histórico', 'historico'], ['cargas', 'Cargas', 'trofeu'], ['avaliacoes', 'Avaliações', 'regua'],
     ['mensagens', 'Mensagens', 'chat'], ['dados', 'Dados e acesso', 'usuario']];
 
   function paginaAluno(el, params) {
@@ -328,24 +328,44 @@
       $('#btnEditarAluno', el).onclick = function () { editarAluno(a).then(function (ok) { if (ok) App.navegar(); }).catch(U.erro); };
       $('#btnExcluirAluno', el).onclick = function () { excluirAluno(a).then(function (ok) { if (ok) App.ir('/alunos'); }).catch(U.erro); };
       var alvo = $('#abaConteudo', el);
-      var fn = { treinos: abaTreinos, historico: abaHistorico, avaliacoes: abaAvaliacoes, mensagens: abaMensagens, dados: abaDados }[aba] || abaTreinos;
+      var fn = { treinos: abaTreinos, historico: abaHistorico, cargas: abaCargas, avaliacoes: abaAvaliacoes, mensagens: abaMensagens, dados: abaDados }[aba] || abaTreinos;
       return fn(alvo, a);
     });
   }
   App.rota('/aluno/:id', paginaAluno, A);
   App.rota('/aluno/:id/:aba', paginaAluno, A);
 
+  /* ---------- Aba: cargas e recordes ---------- */
+  function abaCargas(el, aluno) { return window.Comunidade.montarCargas(el, aluno.id, { professor: true }); }
+
   /* ---------- Aba: treinos ---------- */
+  function pedirAba(titulo, atual, sugestoes, ajuda) {
+    return U.modal({
+      titulo: titulo,
+      html: '<form><label>Nome da aba</label><input name="aba" list="listaAbasAluno" maxlength="40" value="' + esc(atual) + '" placeholder="Ex.: Periodização - Fase 1">' +
+        '<datalist id="listaAbasAluno">' + sugestoes.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+        '<p class="sub peq">' + ajuda + '</p></form>',
+      botoes: [{ texto: 'Cancelar', valor: null }, { texto: 'Salvar', classe: 'btn-primario', acao: function (f) { return U.valoresForm(f).aba; } }]
+    });
+  }
+
   function abaTreinos(el, aluno) {
     return API.listarTreinos(aluno.id).then(function (treinos) {
+      var abasNomes = treinos.map(function (t) { return t.aba; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; });
       el.innerHTML = '<div class="btns mb"><a class="btn btn-primario" href="#/aluno/' + aluno.id + '/treino/novo">' + ic('mais', 'p') + 'Novo treino</a>' +
         '<button class="btn" id="btnModelo">' + ic('livro', 'p') + 'Usar treino pronto</button>' +
         '<button class="btn" id="btnImportar">' + ic('copiar', 'p') + 'Copiar de outro aluno</button>' +
         (treinos.length ? '<button class="btn btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + 'Imprimir</button>' : '') + '</div>' +
+        (abasNomes.length ? '<div class="card"><div class="sub peq" style="margin-bottom:8px">Abas do aluno: ele vê "Meu treino" (treinos sem aba) e uma aba para cada nome abaixo. Toque para renomear.</div><div class="chips">' +
+          abasNomes.map(function (n) {
+            return '<button type="button" class="chip" style="cursor:pointer;color:var(--texto)" data-renaba="' + esc(n) + '">' + esc(n) + ' (' +
+              treinos.filter(function (t) { return t.aba === n; }).length + ') ' + ic('editar', 'p') + '</button>';
+          }).join('') + '</div></div>' : '') +
         (treinos.length ? treinos.map(function (t, i) {
           return '<div class="card ' + (t.ativo ? '' : 'inativo') + '" style="' + (t.ativo ? '' : 'opacity:.6') + '">' +
             '<div class="card-titulo"><div class="letra" aria-hidden="true">' + esc(U.letraTreino(t.nome, i)) + '</div>' +
-              '<div class="cresce"><h3>' + esc(t.nome) + (t.ativo ? '' : ' <span class="badge">Oculto do aluno</span>') + '</h3>' +
+              '<div class="cresce"><h3>' + esc(t.nome) + (t.ativo ? '' : ' <span class="badge">Oculto do aluno</span>') +
+              (t.aba ? ' <span class="badge badge-acento">Aba: ' + esc(t.aba) + '</span>' : '') + '</h3>' +
               '<div class="sub peq">' + t.exercicios.length + ' exercício(s) · atualizado ' + U.relativo(t.atualizado_em) + '</div></div></div>' +
             (t.descricao ? '<p class="sub">' + esc(t.descricao) + '</p>' : '') +
             '<ol class="sub" style="margin:6px 0 12px;padding-left:22px">' + t.exercicios.map(function (e) {
@@ -359,6 +379,7 @@
               '<button class="btn btn-peq" data-acao="enviar" data-id="' + t.id + '">' + ic('alunos', 'p') + 'Copiar p/ aluno</button>' +
               '<button class="btn btn-peq" data-acao="modelo" data-id="' + t.id + '">' + ic('livro', 'p') + 'Salvar como pronto</button>' +
               '<button class="btn btn-peq" data-acao="ativo" data-id="' + t.id + '">' + (t.ativo ? 'Ocultar' : 'Mostrar') + '</button>' +
+              '<button class="btn btn-peq" data-acao="aba" data-id="' + t.id + '">Aba</button>' +
               (i > 0 ? '<button class="btn btn-peq btn-fantasma" data-acao="subir" data-id="' + t.id + '" title="Mover para cima">' + ic('cima', 'p') + '</button>' : '') +
               (i < treinos.length - 1 ? '<button class="btn btn-peq btn-fantasma" data-acao="descer" data-id="' + t.id + '" title="Mover para baixo">' + ic('baixo', 'p') + '</button>' : '') +
               '<button class="btn btn-peq btn-perigo" data-acao="excluir" data-id="' + t.id + '">' + ic('lixo', 'p') + '</button>' +
@@ -390,8 +411,21 @@
             ids[i] = ids[j]; ids[j] = t.id;
             return API.reordenarTreinos(ids).then(recarregar).catch(U.erro);
           }
+          if (ac === 'aba') {
+            return pedirAba('Aba do treino "' + t.nome + '"', t.aba || '', abasNomes,
+              'Deixe vazio para o treino aparecer em "Meu treino". Use uma aba para separar fases (ex.: periodização) ou tipos de treino (ex.: Mobilidade).')
+              .then(function (nome) { if (nome !== null) return API.definirAba(t.id, nome).then(recarregar); }).catch(U.erro);
+          }
           if (ac === 'enviar') return copiarParaAluno([t], aluno).then(function () { /* nada */ }).catch(U.erro);
           if (ac === 'modelo') return salvarComoModelo(t).catch(U.erro);
+        };
+      });
+      $$('[data-renaba]', el).forEach(function (b) {
+        b.onclick = function () {
+          var de = b.dataset.renaba;
+          pedirAba('Renomear aba "' + de + '"', de, abasNomes, 'Vale para todos os treinos desta aba. Deixe vazio para devolvê-los a "Meu treino".')
+            .then(function (nome) { if (nome !== null && nome !== de) return API.renomearAba(aluno.id, de, nome).then(function () { U.toast('Aba atualizada.', 'ok'); return recarregar(); }); })
+            .catch(U.erro);
         };
       });
       $('#btnModelo', el).onclick = function () { usarModelos(aluno).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
@@ -479,7 +513,8 @@
       if (!novo && !treino) throw new Error('Treino não encontrado.');
       montarEditor(el, {
         novo: novo, bib: r[2], aluno: aluno,
-        treino: treino || { aluno_id: aluno.id, nome: '', descricao: '', ativo: true, ordem: existentes.length + 1, exercicios: [{}] },
+        abas: existentes.map(function (t) { return t.aba; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }),
+        treino: treino || { aluno_id: aluno.id, nome: '', descricao: '', aba: '', ativo: true, ordem: existentes.length + 1, exercicios: [{}] },
         voltar: '#/aluno/' + aluno.id + '/treinos', voltarTexto: aluno.nome,
         titulo: novo ? 'Novo treino' : 'Editar treino', sub: 'Para ' + esc(aluno.nome),
         nomesUsados: existentes.filter(function (t) { return !treino || t.id !== treino.id; }).map(function (t) { return t.nome.toLowerCase(); }),
@@ -559,7 +594,13 @@
           '<div class="inteiro"><label>Orientações gerais</label><textarea id="tDesc" maxlength="2000" placeholder="Aquecimento, intervalo, cardio no final...">' + esc(treino.descricao) + '</textarea></div>' +
           (modelo ? '<div class="inteiro"><label>Categoria</label><input id="tCat" list="catLista" maxlength="60" value="' + esc(treino.categoria) + '" placeholder="Iniciante, Divisão ABC, Emagrecimento...">' +
               '<datalist id="catLista">' + (cfg.categorias || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>'
-            : '<div class="inteiro"><label class="check"><input type="checkbox" id="tAtivo" ' + (treino.ativo !== false ? 'checked' : '') + '> Visível para o aluno</label></div>') +
+            : '<div class="inteiro"><label class="check"><input type="checkbox" id="tAtivo" ' + (treino.ativo !== false ? 'checked' : '') + '> Visível para o aluno</label></div>' +
+              '<div class="inteiro"><label>Aba no perfil do aluno (opcional)</label><input id="tAba" list="abaLista" maxlength="40" value="' + esc(treino.aba) + '" placeholder="Ex.: Periodização - Fase 1">' +
+              '<datalist id="abaLista">' + (cfg.abas || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+              '<p class="sub peq" style="margin:4px 0 0">Vazio = aparece em "Meu treino". Com um nome, o aluno ganha uma aba com esse nome.</p></div>') +
+          (modelo ? '<div class="inteiro"><label class="check"><input type="checkbox" id="tPublico" ' + (treino.publico ? 'checked' : '') + '> Mostrar na biblioteca dos alunos</label>' +
+            '<p class="sub peq" style="margin:4px 0 0">Os alunos poderão escolher e fazer este treino quando quiserem (ex.: corrida, funcional, alongamento). ' +
+            'Treino seu: só os seus alunos veem. Treino da academia (administrador): todos veem.</p></div>' : '') +
         '</div></div>' +
         '<div class="linha entre mb"><h2 style="margin:0">Exercícios (<span id="qtdEx">0</span>)</h2>' +
           '<span class="sub peq">Comece a digitar para usar a biblioteca</span></div>' +
@@ -619,7 +660,8 @@
           nome: $('#tNome', el).value.trim(), descricao: $('#tDesc', el).value.trim(),
           exercicios: lerExercicios().filter(function (x) { return x.exercicio; })
         };
-        if (modelo) dados.categoria = $('#tCat', el).value.trim(); else dados.ativo = $('#tAtivo', el).checked;
+        if (modelo) { dados.categoria = $('#tCat', el).value.trim(); dados.publico = $('#tPublico', el).checked; }
+        else { dados.ativo = $('#tAtivo', el).checked; dados.aba = $('#tAba', el).value.trim(); }
         if (!dados.nome) { U.toast('Dê um nome ao treino.', 'erro'); $('#tNome', el).focus(); return; }
         if (!dados.exercicios.length) { U.toast('Adicione pelo menos um exercício.', 'erro'); return; }
         if ((cfg.nomesUsados || []).indexOf(dados.nome.toLowerCase()) >= 0) {
@@ -682,7 +724,9 @@
   }
   function cargasDaSessao(s) {
     var p = s.progresso || {};
-    var itens = Object.keys(p).filter(function (k) { return p[k] && p[k].carga; }).map(function (k) {
+    var itens = Object.keys(p).filter(function (k) {
+      return p[k] && p[k].carga && (p[k].feito || (p[k].series || []).indexOf(true) >= 0);   // carga sugerida de exercício não feito não conta
+    }).map(function (k) {
       return '<span class="chip"><b>' + esc(p[k].nome || 'Ex.') + '</b>' + esc(p[k].carga) + '</span>';
     });
     return itens.length ? '<div class="chips">' + itens.join('') + '</div>' : '';
@@ -1094,12 +1138,14 @@
             var meu = podeEditarModelo(m);
             return '<div class="card"><div class="linha entre"><h3 style="margin:0">' + esc(m.nome) +
               (m.dono_id === eu ? '' : '<span class="badge">' + (m.dono_id && nomeDe(equipe, m.dono_id) && !ehPerfilAdm(m.dono_id) ? 'De ' + esc(nomeDe(equipe, m.dono_id)) : 'Academia') + '</span>') +
+              (m.publico ? '<span class="badge badge-ok">Na biblioteca dos alunos</span>' : '') +
               '</h3><span class="sub peq">' + m.exercicios.length + ' exercício(s)</span></div>' +
               (m.descricao ? '<p class="sub">' + esc(m.descricao) + '</p>' : '') +
               '<p class="sub peq" style="margin:6px 0 10px">' + esc(m.exercicios.map(function (e) { return e.exercicio; }).join(' · ')) + '</p>' +
               '<div class="btns"><button class="btn btn-peq btn-primario" data-aplicar="' + m.id + '">' + ic('alunos', 'p') + 'Aplicar em alunos</button>' +
               '<a class="btn btn-peq" href="#/modelos/' + m.id + '">' + ic(meu ? 'editar' : 'livro', 'p') + (meu ? 'Editar' : 'Ver') + '</a>' +
               '<button class="btn btn-peq" data-dup="' + m.id + '">' + ic('copiar', 'p') + 'Duplicar</button>' +
+              (meu ? '<button class="btn btn-peq" data-pub="' + m.id + '">' + (m.publico ? 'Ocultar dos alunos' : 'Publicar p/ alunos') + '</button>' : '') +
               (meu ? '<button class="btn btn-peq btn-perigo" data-del="' + m.id + '">' + ic('lixo', 'p') + '</button>' : '') +
               '</div></div>';
           }).join('');
@@ -1115,10 +1161,16 @@
         if (!b) return;
         if (b.dataset.aplicar) aplicarEmAlunos([porId[b.dataset.aplicar]]).catch(U.erro);
         if (b.dataset.dup) {
-          var c = JSON.parse(JSON.stringify(porId[b.dataset.dup])); delete c.id;
+          var c = JSON.parse(JSON.stringify(porId[b.dataset.dup])); delete c.id; c.publico = false;
           var nomes = ms.map(function (m) { return m.nome.toLowerCase(); });
           while (nomes.indexOf(c.nome.toLowerCase()) >= 0) c.nome += ' (cópia)';
           API.salvarModelo(c).then(function (id) { U.toast('Duplicado. Agora é seu: ajuste à vontade.', 'ok'); App.ir('/modelos/' + id); }).catch(U.erro);
+        }
+        if (b.dataset.pub) {
+          var mp = JSON.parse(JSON.stringify(porId[b.dataset.pub])); mp.publico = !mp.publico;
+          API.salvarModelo(mp).then(function () {
+            U.toast(mp.publico ? 'Publicado: seus alunos já podem escolher este treino.' : 'Removido da biblioteca dos alunos.', 'ok'); App.navegar();
+          }).catch(U.erro);
         }
         if (b.dataset.del) {
           var m = porId[b.dataset.del];

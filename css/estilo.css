@@ -345,3 +345,38 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   body { background: #fff; color: #000; }
   .card, .ex { border-color: #ccc; background: #fff; }
 }
+
+/* ---------- Comunidade, cargas e biblioteca ---------- */
+.feed-dia { margin: 18px 0 8px; font-size: .9rem; color: var(--texto-2); text-transform: uppercase; letter-spacing: .5px; }
+.feed-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; margin-bottom: 8px; background: var(--card); border: 1px solid var(--borda); border-radius: 12px; }
+.feed-pr { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 9px; border-radius: 8px; font-size: .85rem; background: var(--aviso-bg); color: var(--aviso); }
+.feed-pr .svg { width: 16px; height: 16px; }
+.resumo-turma .stat .valor small { font-size: .9rem; font-weight: 600; color: var(--texto-2); }
+.fila-avatar { display: flex; flex-wrap: wrap; gap: 12px; }
+.fila-avatar .quem { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 64px; }
+.fila-avatar .quem .avatar { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ok); }
+.fila-avatar .quem span.peq { max-width: 64px; }
+.check-linha { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 10px 12px; color: var(--texto); font-size: 1rem; }
+.check-linha input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: var(--acento); }
+form > .check-linha { padding: 9px 4px; border-bottom: 1px solid var(--borda); }
+details > summary { cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+
+.carga-card { background: var(--card); border: 1px solid var(--borda); border-radius: 12px; margin-bottom: 8px; }
+.carga-card > summary { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.carga-card > summary .chevron { transition: transform .15s; flex: none; }
+.carga-card[open] > summary .chevron { transform: rotate(180deg); }
+.carga-card .spark { width: 96px; height: 28px; flex: none; }
+.carga-card .sub .svg { width: 14px; height: 14px; color: var(--aviso); margin-right: 3px; vertical-align: -2px; }
+.carga-hist { padding: 4px 14px 12px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--borda); padding-top: 10px; }
+.badge .svg { width: 12px; height: 12px; }
+.recorde-linha { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin: 6px auto; max-width: 420px; border-radius: 10px; background: var(--aviso-bg); color: var(--aviso); text-align: left; }
+.recorde-linha .svg { width: 20px; height: 20px; flex: none; }
+.ultimo-recorde { margin-top: 6px; font-size: .82rem; color: var(--texto-2); }
+.ultimo-recorde b { color: var(--texto); }
+.ultimo-recorde .svg { width: 14px; height: 14px; color: var(--aviso); vertical-align: -2px; }
+.cat-chips { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 2px; scrollbar-width: none; }
+.cat-chips::-webkit-scrollbar { display: none; }
+.cat-chips button { flex: none; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--borda); background: var(--bg-2); color: var(--texto-2); font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; }
+.cat-chips button.ativa { background: var(--acento-bg); color: var(--acento-2); border-color: var(--acento); }
+@media (max-width: 380px) { .nav a { font-size: .62rem; } }

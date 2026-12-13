@@ -55,6 +55,20 @@ Mensagens do aluno vão para o professor dele.
 - Histórico, calendário do mês, semanas seguidas treinando, evolução das avaliações (gráfico de peso).
 - Chat com o professor, notificações (treino novo/atualizado, mensagem), trocar a própria senha.
 
+### Cargas, turmas e biblioteca (novidades)
+
+- **Cargas e recordes:** ao concluir um treino, a carga de cada exercício é guardada sozinha. No próximo treino
+  o campo já vem preenchido com a última carga. Recorde = maior carga já usada naquele exercício (a primeira
+  vez nunca conta como recorde). O aluno vê tudo em **Evolução** e o professor na aba **Cargas** do aluno.
+- **Turmas** (menu "Turmas" do professor/admin): crie, por exemplo, "Bombeiros" e adicione alunos. O professor
+  só adiciona os próprios alunos; o admin adiciona qualquer um. Os integrantes veem na aba **Turma** quem treinou
+  hoje/ontem, o que fizeram e os recordes. Cada aluno pode desligar "Aparecer nas atividades da turma".
+- **Biblioteca de treinos prontos:** em **Modelos**, marque "Mostrar na biblioteca dos alunos" (ou use
+  "Publicar p/ alunos"). O aluno acessa pela aba "Biblioteca" no Início, sem mexer no plano dele.
+- **Abas personalizadas:** na aba Treinos do aluno, use o botão "Aba" para agrupar treinos (ex.: "Periodização",
+  "Mobilidade"). Cada aba aparece como uma aba no Início do aluno, ao lado de "Meu treino" e "Biblioteca".
+- **Atualização do banco:** rode de novo o arquivo `supabase/schema.sql` no SQL Editor do Supabase (é seguro repetir).
+
 ## Arquivos
 
 | Arquivo | Para quê |
