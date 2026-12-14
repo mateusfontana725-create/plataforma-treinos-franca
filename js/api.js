@@ -549,8 +549,8 @@
       if (!db.modelos_treino.some(function (m) { return m.publico; })) {
         [['Corrida leve - 30 minutos', 'Corrida', 'Ritmo em que dá para conversar. Hidrate-se antes e depois.',
           [['Caminhada de aquecimento', '1', '5 min'], ['Corrida leve', '1', '20 min'], ['Caminhada para desacelerar', '1', '5 min']]],
-         ['Circuito funcional - 20 minutos', 'Funcional', '4 voltas, 40s de trabalho e 20s de descanso em cada estação.',
-          [['Agachamento livre', '4', '40s'], ['Flexão de braço', '4', '40s'], ['Burpee', '4', '40s'], ['Afundo alternado', '4', '40s'], ['Prancha', '4', '40s']]],
+         ['Circuito funcional - 20 minutos', 'Funcional', '4 séries de 40 repetições em cada exercício, com 20s de descanso.',
+          [['Agachamento livre', '4', '40'], ['Flexão de braço', '4', '40'], ['Burpee', '4', '40'], ['Afundo alternado', '4', '40'], ['Prancha', '4', '40s']]],
          ['Alongamento completo', 'Alongamento', 'Segure cada posição sem dor, respirando fundo.',
           [['Alongamento de posterior de coxa', '2', '30s'], ['Alongamento de quadríceps', '2', '30s'], ['Alongamento de peitoral', '2', '30s'], ['Posição da criança', '1', '60s']]]
         ].forEach(function (m) {

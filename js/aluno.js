@@ -18,8 +18,10 @@
     m = d.match(/(\d+)/);
     return m ? Math.min(+m[1], 900) : 60;
   }
+  // "40s", "1 min": é tempo, não repetição. Sem unidade, segue como repetições.
+  function ehTempo(v) { return /\d\s*(s|seg|segs|segundos|min)\b/i.test(String(v || '')); }
   function chips(e) {
-    return [['series', 'Séries'], ['repeticoes', 'Reps'], ['carga', 'Carga'], ['descanso', 'Descanso']].filter(function (c) { return e[c[0]]; })
+    return [['series', 'Séries'], ['repeticoes', (e.tipo === 'tempo' || (!e.tipo && ehTempo(e.repeticoes))) ? 'Tempo' : 'Reps'], ['carga', 'Carga'], ['descanso', 'Descanso']].filter(function (c) { return e[c[0]]; })
       .map(function (c) { return '<span class="chip"><b>' + c[1] + '</b>' + esc(e[c[0]]) + '</span>'; }).join('') +
       (e.metodo ? '<span class="chip"><b>Método</b>' + esc(e.metodo) + '</span>' : '');
   }

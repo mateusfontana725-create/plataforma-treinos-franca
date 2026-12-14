@@ -1149,12 +1149,12 @@ begin
    '[{"exercicio":"Caminhada de aquecimento","series":"1","repeticoes":"5 min"},
      {"exercicio":"Corrida leve","series":"1","repeticoes":"20 min","observacao":"Ritmo confortável, respiração controlada"},
      {"exercicio":"Caminhada para desacelerar","series":"1","repeticoes":"5 min"}]'::jsonb),
-  (null, 'Circuito funcional - 20 minutos', 'Funcional', '4 voltas, 40s de trabalho e 20s de descanso em cada estação.', true,
-   '[{"exercicio":"Agachamento livre","series":"4","repeticoes":"40s","descanso":"20s"},
-     {"exercicio":"Flexão de braço","series":"4","repeticoes":"40s","descanso":"20s"},
-     {"exercicio":"Burpee","series":"4","repeticoes":"40s","descanso":"20s"},
-     {"exercicio":"Afundo alternado","series":"4","repeticoes":"40s","descanso":"20s"},
-     {"exercicio":"Prancha","series":"4","repeticoes":"40s","descanso":"20s"}]'::jsonb),
+  (null, 'Circuito funcional - 20 minutos', 'Funcional', '4 séries de 40 repetições em cada exercício, com 20s de descanso.', true,
+   '[{"exercicio":"Agachamento livre","series":"4","repeticoes":"40","descanso":"20s"},
+     {"exercicio":"Flexão de braço","series":"4","repeticoes":"40","descanso":"20s"},
+     {"exercicio":"Burpee","series":"4","repeticoes":"40","descanso":"20s"},
+     {"exercicio":"Afundo alternado","series":"4","repeticoes":"40","descanso":"20s"},
+     {"exercicio":"Prancha","series":"4","repeticoes":"40","descanso":"20s"}]'::jsonb),
   (null, 'Alongamento completo', 'Alongamento', 'Segure cada posição sem dor, respirando fundo.', true,
    '[{"exercicio":"Alongamento de posterior de coxa","series":"2","repeticoes":"30s"},
      {"exercicio":"Alongamento de quadríceps","series":"2","repeticoes":"30s"},
@@ -1213,3 +1213,11 @@ revoke execute on function public.editar_registro_carga(uuid, text) from public,
 revoke execute on function public.excluir_registro_carga(uuid) from public, anon;
 grant execute on function public.editar_registro_carga(uuid, text) to authenticated;
 grant execute on function public.excluir_registro_carga(uuid) to authenticated;
+
+-- Exemplo "Circuito funcional": era "40s" (tempo) e agora são 40 repetições por série.
+update public.modelos_treino m set
+  descricao = '4 séries de 40 repetições em cada exercício, com 20s de descanso.',
+  exercicios = (select coalesce(jsonb_agg(case when e ->> 'repeticoes' = '40s' then jsonb_set(e, '{repeticoes}', '"40"') else e end), '[]'::jsonb)
+                from jsonb_array_elements(m.exercicios) e)
+where m.nome = 'Circuito funcional - 20 minutos' and m.dono_id is null and m.publico
+  and exists (select 1 from jsonb_array_elements(m.exercicios) e where e ->> 'repeticoes' = '40s');

@@ -32,7 +32,7 @@
       profs.map(function (p) { return '<option value="' + p.id + '"' + (p.id === atual ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select>';
   }
 
-  var ROTULOS = { series: 'Séries', repeticoes: 'Reps', carga: 'Carga', descanso: 'Descanso', metodo: 'Método' };
+  var ROTULOS = { series: 'Séries', repeticoes: 'Reps ou tempo', carga: 'Carga', descanso: 'Descanso', metodo: 'Método' };
 
   function statusSessao(s) {
     if (s.status === 'em_andamento') return '<span class="badge badge-ok"><span class="pulso"></span>Treinando agora</span>';
@@ -589,6 +589,7 @@
 
       function linhaEx(e, i) {
         e = e || {};
+        var tipo = e.tipo || (/\d\s*(s|seg|segs|segundos|min)\b/i.test(String(e.repeticoes || '')) ? 'tempo' : 'reps');
         return '<div class="editor-ex" data-ex>' +
           '<div class="linha cab-ex"><span class="ex-num">' + (i + 1) + '</span>' +
             '<input data-c="exercicio" list="bibLista" placeholder="Nome do exercício" value="' + esc(e.exercicio) + '" maxlength="200">' +
@@ -597,8 +598,10 @@
             '<button type="button" class="btn btn-peq btn-fantasma" data-dup title="Duplicar">' + ic('copiar', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-perigo" data-del title="Remover">' + ic('lixo', 'p') + '</button></div></div>' +
           '<div class="campos">' +
+            '<div><label>Medida</label><select data-c="tipo"><option value="reps"' + (tipo === 'reps' ? ' selected' : '') + '>Repetições</option>' +
+              '<option value="tempo"' + (tipo === 'tempo' ? ' selected' : '') + '>Tempo</option></select></div>' +
             ['series', 'repeticoes', 'carga', 'descanso'].map(function (c) {
-              var ph = { series: '4', repeticoes: '10-12', carga: '20 kg', descanso: '60s' }[c];
+              var ph = { series: '4', repeticoes: '10-12 ou 40s', carga: '20 kg', descanso: '60s' }[c];
               return '<div><label>' + ROTULOS[c] + '</label><input data-c="' + c + '" value="' + esc(e[c]) + '" placeholder="' + ph + '" maxlength="60"></div>';
             }).join('') +
             '<div style="grid-column:span 2"><label>Método / técnica</label><input data-c="metodo" value="' + esc(e.metodo) + '" placeholder="Drop-set, bi-set, rest-pause..." maxlength="200"></div>' +
