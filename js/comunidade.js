@@ -120,8 +120,10 @@
         '<p class="sub peq">Ao salvar, os recordes deste exercício são recalculados.</p></form>',
       botoes: [
         { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
-          if (!confirm('Excluir esta carga do histórico?')) return false;
-          return API.excluirRegistroCarga(r.id);
+          return U.confirmar('Excluir carga', 'Excluir esta carga do histórico? Os recordes do exercício serão recalculados.', 'Excluir', true).then(function (ok) {
+            if (!ok) return false;
+            return API.excluirRegistroCarga(r.id);
+          });
         } },
         { texto: 'Cancelar', valor: null },
         { texto: 'Salvar', classe: 'btn-primario', acao: function (f) { return API.editarRegistroCarga(r.id, U.valoresForm(f).carga); } }
@@ -130,8 +132,10 @@
   }
 
   function excluirCarga(r, recarregar) {
-    if (!confirm('Excluir a carga de ' + r.exercicio + ' (' + r.carga_txt + ')?')) return;
-    return API.excluirRegistroCarga(r.id).then(function () { U.toast('Carga excluída.', 'ok'); return recarregar(); }).catch(U.erro);
+    return U.confirmar('Excluir carga', 'Excluir a carga de <b>' + esc(r.exercicio) + '</b> (' + esc(r.carga_txt) + ')?', 'Excluir', true).then(function (ok) {
+      if (!ok) return;
+      return API.excluirRegistroCarga(r.id).then(function () { U.toast('Carga excluída.', 'ok'); return recarregar(); });
+    }).catch(U.erro);
   }
 
   function abasEvolucao(atual) {

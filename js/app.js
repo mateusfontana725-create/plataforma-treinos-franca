@@ -165,9 +165,12 @@
       if (o.aoAbrir) o.aoAbrir(fundo);
     });
   }
+  // Pergunta de confirmação no estilo do app (substitui o confirm() nativo do navegador).
   function confirmar(titulo, texto, rotulo, perigo) {
     return modal({
-      titulo: titulo, html: '<p class="sub">' + texto + '</p>',
+      titulo: titulo,
+      html: '<div class="confirmar">' + (perigo ? '<div class="confirmar-icone">' + ic('lixo', 'p') + '</div>' : '') +
+        '<p class="confirmar-texto">' + texto + '</p></div>',
       botoes: [{ texto: 'Cancelar', valor: false }, { texto: rotulo || 'Confirmar', classe: perigo ? 'btn-perigo' : 'btn-primario', valor: true }]
     });
   }

@@ -453,8 +453,10 @@
           pedirAba('Aba "' + de + '"', de, abasNomes, 'Vale para todos os treinos desta aba. Excluir a aba não apaga treinos: eles voltam para "Meu treino".', { excluir: true })
             .then(function (r) {
               if (r && r.excluir) {
-                if (!confirm('Excluir a aba "' + de + '"? Os treinos dela voltam para "Meu treino".')) return;
-                return API.renomearAba(aluno.id, de, '').then(function () { U.toast('Aba excluída.', 'ok'); return recarregar(); });
+                return U.confirmar('Excluir aba', 'Excluir a aba <b>' + esc(de) + '</b>? Os treinos dela voltam para <b>Meu treino</b>.', 'Excluir', true).then(function (ok) {
+                  if (!ok) return;
+                  return API.renomearAba(aluno.id, de, '').then(function () { U.toast('Aba excluída.', 'ok'); return recarregar(); });
+                });
               }
               if (r !== null && r !== de) return API.renomearAba(aluno.id, de, r).then(function () { U.toast('Aba atualizada.', 'ok'); return recarregar(); });
             })
@@ -576,11 +578,19 @@
         $('#selModelo', el).onchange = function (e) {
           var m = ms[+e.target.value];
           if (!m) return;
-          if (alterado && lerExercicios().some(function (x) { return x.exercicio; }) && !confirm('Substituir os exercícios já preenchidos pelos do treino pronto?')) { e.target.value = ''; return; }
-          if (!$('#tNome', el).value.trim()) $('#tNome', el).value = m.nome;
-          if (!$('#tDesc', el).value.trim()) $('#tDesc', el).value = m.descricao || '';
-          pintarExercicios(m.exercicios.length ? JSON.parse(JSON.stringify(m.exercicios)) : [{}]);
-          alterado = true;
+          function aplicar() {
+            if (!$('#tNome', el).value.trim()) $('#tNome', el).value = m.nome;
+            if (!$('#tDesc', el).value.trim()) $('#tDesc', el).value = m.descricao || '';
+            pintarExercicios(m.exercicios.length ? JSON.parse(JSON.stringify(m.exercicios)) : [{}]);
+            alterado = true;
+          }
+          if (alterado && lerExercicios().some(function (x) { return x.exercicio; })) {
+            U.confirmar('Substituir exercícios', 'Substituir os exercícios já preenchidos pelos do treino pronto?', 'Substituir', true).then(function (ok) {
+              if (ok) aplicar(); else e.target.value = '';
+            });
+            return;
+          }
+          aplicar();
         };
       });
     }
@@ -668,6 +678,9 @@
       function fecharSugestoes(inp) { var box = inp.parentNode.querySelector('.ac-lista'); if (box) box.hidden = true; }
       exs.addEventListener('focusin', function (e) { if (e.target.dataset.c === 'exercicio') mostrarSugestoes(e.target); });
       exs.addEventListener('input', function (e) { if (e.target.dataset.c === 'exercicio') mostrarSugestoes(e.target); });
+      exs.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && e.target.dataset.c === 'exercicio') fecharSugestoes(e.target);
+      });
       exs.addEventListener('focusout', function (e) {
         if (e.target.dataset.c === 'exercicio') setTimeout(function () { fecharSugestoes(e.target); }, 150);
       });
@@ -702,8 +715,16 @@
         var boxes = $$('[data-ex]', el);
         var i = boxes.indexOf(b.closest('[data-ex]'));
         var lista = lerExercicios();
+        if (b.dataset.del !== undefined && lista[i].exercicio) {
+          U.confirmar('Remover exercício', 'Remover <b>' + esc(lista[i].exercicio) + '</b> deste treino?', 'Remover', true).then(function (ok) {
+            if (!ok) return;
+            lista.splice(i, 1);
+            alterado = true;
+            pintarExercicios(lista);
+          });
+          return;
+        }
         if (b.dataset.del !== undefined) {
-          if (lista[i].exercicio && !confirm('Remover "' + lista[i].exercicio + '"?')) return;
           lista.splice(i, 1);
         } else if (b.dataset.dup !== undefined) {
           lista.splice(i + 1, 0, JSON.parse(JSON.stringify(lista[i])));
@@ -798,8 +819,10 @@
           '<p class="sub peq">Excluir remove este treino do histórico, junto com as cargas e o item da turma que ele gerou.</p></form>',
         botoes: [
           { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
-            if (!confirm('Excluir este treino feito? As cargas e recordes dele também saem.')) return false;
-            return API.excluirSessao(s.id);
+            return U.confirmar('Excluir treino feito', 'Excluir este treino feito? As cargas e os recordes dele também saem.', 'Excluir', true).then(function (ok) {
+              if (!ok) return false;
+              return API.excluirSessao(s.id);
+            });
           } },
           { texto: 'Cancelar', valor: null },
           { texto: 'Salvar', classe: 'btn-primario', acao: function (f) { return API.editarSessao(s.id, U.valoresForm(f)); } }
@@ -860,8 +883,10 @@
             }).join('') + '<div class="inteiro"><label>Observações</label><textarea name="observacoes">' + esc(a.observacoes) + '</textarea></div></form>',
           botoes: [
             a.id ? { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
-              if (!confirm('Excluir esta avaliação?')) return false;
-              return API.excluirAvaliacao(a.id);
+              return U.confirmar('Excluir avaliação', 'Excluir esta avaliação? Não dá para desfazer.', 'Excluir', true).then(function (ok) {
+                if (!ok) return false;
+                return API.excluirAvaliacao(a.id);
+              });
             } } : null,
             { texto: 'Cancelar', valor: null },
             { texto: 'Salvar', classe: 'btn-primario', acao: function (f) {
@@ -890,9 +915,14 @@
     if (!v.nome) return Promise.reject(new Error('Informe o nome.'));
     if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) return Promise.reject(new Error('Usuário inválido (3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado).'));
     if (v.usuario === aluno.usuario) delete v.usuario;
-    if (v.professor_id && v.professor_id !== aluno.professor_id &&
-        !confirm('Transferir ' + aluno.nome + ' para ' + nomeDe(profs, v.professor_id) + '? O novo professor passa a ver treinos, histórico e mensagens.')) return Promise.resolve(false);
-    return API.atualizarAluno(aluno.id, v).then(function () { U.toast('Dados salvos.', 'ok'); return true; });
+    var transferir = v.professor_id && v.professor_id !== aluno.professor_id;
+    var perguntar = transferir
+      ? U.confirmar('Transferir aluno', 'Transferir <b>' + esc(aluno.nome) + '</b> para <b>' + esc(nomeDe(profs, v.professor_id)) + '</b>? O novo professor passa a ver treinos, histórico e mensagens.', 'Transferir', false)
+      : Promise.resolve(true);
+    return perguntar.then(function (ok) {
+      if (!ok) return false;
+      return API.atualizarAluno(aluno.id, v).then(function () { U.toast('Dados salvos.', 'ok'); return true; });
+    });
   }
   function editarAluno(aluno) {
     return carregarEquipe().then(function (profs) {
@@ -1096,8 +1126,10 @@
               '<label>Dicas de execução</label><textarea name="instrucoes" maxlength="1000">' + esc(b.instrucoes) + '</textarea></form>',
             botoes: [
               b.id ? { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
-                if (!confirm('Excluir "' + b.nome + '" da biblioteca? Os treinos já montados não mudam.')) return false;
-                return API.excluirBiblioteca(b.id);
+                return U.confirmar('Excluir exercício', 'Excluir <b>' + esc(b.nome) + '</b> da biblioteca? Os treinos já montados não mudam.', 'Excluir', true).then(function (ok) {
+                  if (!ok) return false;
+                  return API.excluirBiblioteca(b.id);
+                });
               } } : null,
               { texto: 'Cancelar', valor: null },
               { texto: 'Salvar', classe: 'btn-primario', acao: function (f) {
@@ -1560,11 +1592,18 @@
           if (!v.nome) throw new Error('Informe o nome.');
           if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario)) throw new Error('Usuário inválido.');
           if (v.usuario === p.usuario) delete v.usuario;
-          if (papelNovo !== p.papel && papelNovo === 'admin' &&
-              !confirm('Tornar ' + p.nome + ' ADMINISTRADOR? Vai ver e alterar tudo, inclusive a equipe.')) return false;
-          return API.atualizarAluno(p.id, v).then(function () {
-            if (papelNovo !== p.papel) return API.alterarPapel(p.id, papelNovo);
-          }).then(function () { U.toast('Salvo.', 'ok'); });
+          function salvar() {
+            return API.atualizarAluno(p.id, v).then(function () {
+              if (papelNovo !== p.papel) return API.alterarPapel(p.id, papelNovo);
+            }).then(function () { U.toast('Salvo.', 'ok'); });
+          }
+          if (papelNovo !== p.papel && papelNovo === 'admin') {
+            return U.confirmar('Tornar administrador', 'Tornar <b>' + esc(p.nome) + '</b> ADMINISTRADOR? Vai ver e alterar tudo, inclusive a equipe.', 'Tornar administrador', false).then(function (ok) {
+              if (!ok) return false;
+              return salvar();
+            });
+          }
+          return salvar();
         }
       }]
     }).then(function (r) { return !!r || mudou; });
