@@ -1366,8 +1366,7 @@
         titulo: 'Cadastrar pessoa',
         html: '<p class="sub">Qual vai ser a função?</p><div class="lista">' + [
           ['admin', 'engrenagem', 'Administrador', 'Acesso total: todos os alunos, a equipe e as configurações.'],
-          ['professor', 'haltere', 'Professor', 'Vê e cuida só dos alunos dele.'],
-          ['aluno', 'usuario', 'Aluno', 'Vê os próprios treinos e conversa com o professor.']
+          ['professor', 'haltere', 'Professor', 'Vê e cuida só dos alunos dele.']
         ].map(function (f) {
           return '<button type="button" class="item" data-funcao="' + f[0] + '">' + ic(f[1]) +
             '<div class="cresce"><div class="titulo">' + f[2] + '</div><div class="sub peq">' + f[3] + '</div></div>' + ic('direita', 'p chevron') + '</button>';
@@ -1462,7 +1461,6 @@
         });
         $('#btnCadastrar', el).onclick = function () {
           escolherFuncao().then(function (f) {
-            if (f === 'aluno') return novoAluno().then(function (id) { if (id) App.ir('/aluno/' + id); });
             if (f) return novoMembro(f).then(function (ok) { if (ok) carregar(); });
           });
         };
@@ -1480,8 +1478,11 @@
         'Só ele mesmo pode alterar os próprios dados, a senha e a função.</p>' }).then(function () { return false; });
     }
     var nAlunos = dados.qtd[p.id] || 0;
+    var proximo = p.papel === 'professor' ? 'admin' : (p.papel === 'admin' ? 'professor' : null);
     return U.modal({
       titulo: p.nome, html:
+        (proximo ? '<button type="button" class="btn btn-primario" data-nova-funcao="' + proximo + '" style="width:100%;margin-bottom:14px">' +
+          ic('trofeu', 'p') + (proximo === 'admin' ? 'Tornar administrador' : 'Tornar professor') + '</button>' : '') +
         '<form><label>Função</label><select name="papel_novo">' +
           ['professor', 'admin'].map(function (f) { return '<option value="' + f + '"' + (p.papel === f ? ' selected' : '') + '>' + FUNCOES[f] + '</option>'; }).join('') +
         '</select></form>' + formMembro(p, p.papel) +
@@ -1492,6 +1493,18 @@
       aoAbrir: function (f) {
         ligarFormAluno($('form:nth-of-type(2)', f) || f, false);
         $('[data-alunos]', f).onclick = function () { filtroProfessor(p.id); $('[data-fechar]', f).click(); App.ir('/alunos'); };
+        var bf = $("[data-nova-funcao]", f);
+        if (bf) bf.onclick = function () {
+          var novo = bf.dataset.novaFuncao;
+          if (!confirm(novo === 'admin'
+              ? 'Tornar ' + p.nome + ' ADMINISTRADOR? Vai ver e alterar tudo, inclusive a equipe.'
+              : 'Tornar ' + p.nome + ' PROFESSOR? Deixa de ter acesso de administrador.')) return;
+          API.alterarPapel(p.id, novo).then(function () {
+            U.toast('Agora ' + p.nome + ' é ' + FUNCOES[novo].toLowerCase() + '.', 'ok');
+            $('[data-fechar]', f).click();
+            App.navegar();
+          }).catch(U.erro);
+        };
         $('[data-acesso]', f).onclick = function () { mostrarAcesso(p); };
         $('[data-senha]', f).onclick = function () {
           var s = prompt('Nova senha para ' + p.nome + ' (mínimo 6 caracteres):', gerarSenha());
