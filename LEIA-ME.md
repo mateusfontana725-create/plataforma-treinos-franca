@@ -67,6 +67,10 @@ Mensagens do aluno vão para o professor dele.
   "Publicar p/ alunos"). O aluno acessa pela aba "Biblioteca" no Início, sem mexer no plano dele.
 - **Abas personalizadas:** na aba Treinos do aluno, use o botão "Aba" para agrupar treinos (ex.: "Periodização",
   "Mobilidade"). Cada aba aparece como uma aba no Início do aluno, ao lado de "Meu treino" e "Biblioteca".
+- **Editar e excluir:** o professor/admin pode criar, editar e excluir alunos, treinos, exercícios da biblioteca,
+  treinos prontos, turmas, avaliações e a equipe. Também corrige ou exclui um **treino feito** no histórico do aluno
+  (esforço e comentário) e uma **carga** na aba Cargas, com os recordes recalculados. Em **Abas**, cria uma aba
+  escolhendo os treinos que entram nela e exclui uma aba (os treinos voltam para "Meu treino").
 - **Atualização do banco:** rode de novo o arquivo `supabase/schema.sql` no SQL Editor do Supabase (é seguro repetir).
 
 ## Arquivos

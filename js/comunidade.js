@@ -62,7 +62,7 @@
       }).join('') + '</svg>';
   }
 
-  function cargaCardHtml(g) {
+  function cargaCardHtml(g, pode) {
     return '<details class="carga-card" data-nome="' + esc(chave(g.nome)) + '"><summary>' +
       '<div class="cresce"><div class="ex-nome trunc">' + esc(g.nome) + '</div>' +
         '<div class="sub peq">' +
@@ -73,7 +73,9 @@
         var e = g.recorde && g.recorde.id === r.id;
         return '<div class="linha entre nowrap"><span class="sub">' + U.dataBR(r.feito_em) + '</span><span><b>' + esc(r.carga_txt) + '</b>' +
           (r.recorde ? ' <span class="badge badge-aviso">' + ic('trofeu', 'p') + 'novo recorde</span>' : '') +
-          (e && !r.recorde ? ' <span class="badge badge-acento">melhor marca</span>' : '') + '</span></div>';
+          (e && !r.recorde ? ' <span class="badge badge-acento">melhor marca</span>' : '') + '</span>' +
+          (pode ? '<span style="display:flex;gap:4px;flex-shrink:0"><button class="btn btn-peq btn-fantasma" data-editreg="' + r.id + '" title="Corrigir carga">' + ic('editar', 'p') + '</button>' +
+            '<button class="btn btn-peq btn-fantasma" data-delreg="' + r.id + '" title="Excluir carga">' + ic('lixo', 'p') + '</button></span>' : '') + '</div>';
       }).join('') + '</div></details>';
   }
 
@@ -83,6 +85,9 @@
     return API.listarRegistrosCarga(alunoId).then(function (regs) {
       var grupos = agruparCargas(regs);
       var quebras = regs.filter(function (r) { return r.recorde; }).length;
+      var porId = {};
+      regs.forEach(function (r) { porId[r.id] = r; });
+      var recarregar = function () { return montarCargas(el, alunoId, opcoes); };
       if (!grupos.length) {
         el.innerHTML = '<div class="card">' + U.vazio('grafico', opcoes.professor
           ? 'Ainda não há cargas registradas. Elas aparecem sozinhas quando o aluno anota "Carga que usei" e conclui um treino.'
@@ -93,13 +98,40 @@
           '<div class="stat"><div class="valor">' + grupos.length + '</div><div class="rotulo">Exercícios com carga</div></div>' +
           '<div class="stat destaque"><div class="valor">' + quebras + '</div><div class="rotulo">Recordes batidos</div></div></div>' +
         '<div class="busca mb">' + ic('busca') + '<input id="buscaCarga" type="search" placeholder="Buscar exercício"></div>' +
-        '<div id="listaCargas">' + grupos.map(cargaCardHtml).join('') + '</div>' +
-        '<p class="sub peq">O recorde usa o primeiro número digitado na carga (ex.: "22,5 kg" vale 22,5). Textos sem número, como "peso corporal", não entram.</p>';
+        '<div id="listaCargas">' + grupos.map(function (g) { return cargaCardHtml(g, opcoes.professor); }).join('') + '</div>' +
+        '<p class="sub peq">O recorde usa o primeiro número digitado na carga (ex.: "22,5 kg" vale 22,5). Textos sem número, como "peso corporal", não entram.' +
+        (opcoes.professor ? ' Ao corrigir ou excluir uma carga, os recordes do exercício são recalculados.' : '') + '</p>';
+      if (opcoes.professor) {
+        $$('[data-editreg]', el).forEach(function (b) { b.onclick = function () { editarCarga(porId[b.dataset.editreg], recarregar); }; });
+        $$('[data-delreg]', el).forEach(function (b) { b.onclick = function () { excluirCarga(porId[b.dataset.delreg], recarregar); }; });
+      }
       $('#buscaCarga', el).oninput = function (e) {
         var t = chave(e.target.value);
         $$('.carga-card', el).forEach(function (c) { c.classList.toggle('oculto', !!t && c.dataset.nome.indexOf(t) < 0); });
       };
     });
+  }
+
+  // Correção pelo professor (aba Cargas do aluno).
+  function editarCarga(r, recarregar) {
+    return U.modal({
+      titulo: r.exercicio,
+      html: '<form><label>Carga de ' + U.dataBR(r.feito_em) + '</label><input name="carga" maxlength="60" value="' + esc(r.carga_txt) + '" placeholder="Ex.: 22,5 kg">' +
+        '<p class="sub peq">Ao salvar, os recordes deste exercício são recalculados.</p></form>',
+      botoes: [
+        { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
+          if (!confirm('Excluir esta carga do histórico?')) return false;
+          return API.excluirRegistroCarga(r.id);
+        } },
+        { texto: 'Cancelar', valor: null },
+        { texto: 'Salvar', classe: 'btn-primario', acao: function (f) { return API.editarRegistroCarga(r.id, U.valoresForm(f).carga); } }
+      ]
+    }).then(function (res) { if (res) return recarregar(); }).catch(U.erro);
+  }
+
+  function excluirCarga(r, recarregar) {
+    if (!confirm('Excluir a carga de ' + r.exercicio + ' (' + r.carga_txt + ')?')) return;
+    return API.excluirRegistroCarga(r.id).then(function () { U.toast('Carga excluída.', 'ok'); return recarregar(); }).catch(U.erro);
   }
 
   function abasEvolucao(atual) {

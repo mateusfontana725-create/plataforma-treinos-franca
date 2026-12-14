@@ -344,6 +344,21 @@
       recordesDaSessao: function (sessaoId) {
         return sb.from('registros_carga').select('exercicio, carga_txt, carga_kg').eq('sessao_id', sessaoId).eq('recorde', true).then(ok);
       },
+      // Correção feita pelo professor: o banco recalcula os recordes do exercício.
+      editarRegistroCarga: function (id, carga) {
+        return sb.rpc('editar_registro_carga', { p_id: id, p_carga: carga }).then(ok);
+      },
+      excluirRegistroCarga: function (id) {
+        return sb.rpc('excluir_registro_carga', { p_id: id }).then(ok);
+      },
+      // Histórico: a equipe corrige esforço e comentário, ou exclui um treino feito (cargas e feed saem junto).
+      editarSessao: function (id, d) {
+        var campos = { esforco: d.esforco ? Number(d.esforco) : null, comentario: String(d.comentario || '').slice(0, 1000) };
+        return sb.from('sessoes').update(campos).eq('id', id).then(ok);
+      },
+      excluirSessao: function (id) {
+        return sb.from('sessoes').delete().eq('id', id).then(ok);
+      },
 
       /* ---- Treinos da biblioteca, para o aluno escolher ---- */
       listarProntosAluno: function () {
@@ -571,6 +586,16 @@
         [joao, maria, carlos].forEach(function (a) { db.grupo_membros.push({ grupo_id: g.id, aluno_id: a, entrou_em: agoraISO() }); });
       }
       db.v3 = true;
+    }
+    // Refaz a marca de recorde de um exercício em ordem cronológica (igual à função recalcular_recordes do banco).
+    function recalcularRecordes(db, alunoId, chave) {
+      var melhor = null;
+      db.registros_carga.filter(function (r) { return r.aluno_id === alunoId && r.chave === chave; })
+        .sort(function (a, b) { return a.feito_em < b.feito_em ? -1 : a.feito_em > b.feito_em ? 1 : 0; })
+        .forEach(function (r) {
+          r.recorde = r.carga_kg !== null && melhor !== null && r.carga_kg > melhor;
+          if (r.carga_kg !== null && (melhor === null || r.carga_kg > melhor)) melhor = r.carga_kg;
+        });
     }
     // Espelha o gatilho do banco: grava as cargas do treino concluído, marca recordes e cria o item do feed.
     function registrarConclusao(db, s) {
@@ -1139,6 +1164,41 @@
         return exec(function (db) {
           return db.registros_carga.filter(function (r) { return r.sessao_id === sessaoId && r.recorde && podeVerAluno(r.aluno_id); });
         });
+      },
+      editarRegistroCarga: function (id, carga) {
+        return exec(function (db) {
+          var r = db.registros_carga.filter(function (x) { return x.id === id; })[0];
+          exigirGerencia(r && r.aluno_id);
+          var c = String(carga || '').trim().slice(0, 60);
+          if (!c) throw new Error('Informe a carga.');
+          r.carga_txt = c; r.carga_kg = numeroDaCarga(c);
+          recalcularRecordes(db, r.aluno_id, r.chave);
+        }, true);
+      },
+      excluirRegistroCarga: function (id) {
+        return exec(function (db) {
+          var r = db.registros_carga.filter(function (x) { return x.id === id; })[0];
+          exigirGerencia(r && r.aluno_id);
+          db.registros_carga = db.registros_carga.filter(function (x) { return x.id !== id; });
+          recalcularRecordes(db, r.aluno_id, r.chave);
+        }, true);
+      },
+      editarSessao: function (id, d) {
+        return exec(function (db) {
+          var s = db.sessoes.filter(function (x) { return x.id === id; })[0];
+          exigirGerencia(s && s.aluno_id);
+          s.esforco = d.esforco ? Number(d.esforco) : null;
+          s.comentario = String(d.comentario || '').slice(0, 1000);
+        }, true);
+      },
+      excluirSessao: function (id) {
+        return exec(function (db) {
+          var s = db.sessoes.filter(function (x) { return x.id === id; })[0];
+          exigirGerencia(s && s.aluno_id);
+          db.sessoes = db.sessoes.filter(function (x) { return x.id !== id; });
+          db.registros_carga = db.registros_carga.filter(function (x) { return x.sessao_id !== id; });
+          db.atividades = db.atividades.filter(function (x) { return x.sessao_id !== id; });
+        }, true);
       },
 
       /* ---- Treinos da biblioteca, para o aluno escolher ---- */

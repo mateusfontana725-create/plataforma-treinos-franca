@@ -339,13 +339,39 @@
   function abaCargas(el, aluno) { return window.Comunidade.montarCargas(el, aluno.id, { professor: true }); }
 
   /* ---------- Aba: treinos ---------- */
-  function pedirAba(titulo, atual, sugestoes, ajuda) {
+  // Resolve: null (cancelou), texto (nome novo, '' = devolver a "Meu treino") ou { excluir: true }.
+  function pedirAba(titulo, atual, sugestoes, ajuda, opcoes) {
+    var botoes = [{ texto: 'Cancelar', valor: null }];
+    if (opcoes && opcoes.excluir) botoes.push({ texto: ic('lixo', 'p') + 'Excluir aba', classe: 'btn-perigo', acao: function () { return { excluir: true }; } });
+    botoes.push({ texto: 'Salvar', classe: 'btn-primario', acao: function (f) { return U.valoresForm(f).aba; } });
     return U.modal({
       titulo: titulo,
       html: '<form><label>Nome da aba</label><input name="aba" list="listaAbasAluno" maxlength="40" value="' + esc(atual) + '" placeholder="Ex.: Periodização - Fase 1">' +
         '<datalist id="listaAbasAluno">' + sugestoes.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
         '<p class="sub peq">' + ajuda + '</p></form>',
-      botoes: [{ texto: 'Cancelar', valor: null }, { texto: 'Salvar', classe: 'btn-primario', acao: function (f) { return U.valoresForm(f).aba; } }]
+      botoes: botoes
+    });
+  }
+
+  // Cria uma aba escolhendo os treinos que entram nela.
+  function novaAba(treinos, abasNomes) {
+    return U.modal({
+      titulo: 'Nova aba',
+      html: '<form><label>Nome da aba</label><input name="aba" list="listaAbasAluno" maxlength="40" placeholder="Ex.: Periodização - Fase 1">' +
+        '<datalist id="listaAbasAluno">' + abasNomes.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+        '<label>Quais treinos entram nela?</label>' +
+        (treinos.length ? treinos.map(function (t) {
+          return '<label class="check-linha"><input type="checkbox" name="t_' + t.id + '" value="' + t.id + '"><span>' + esc(t.nome) +
+            (t.aba ? ' <span class="sub peq">(hoje em: ' + esc(t.aba) + ')</span>' : '') + '</span></label>';
+        }).join('') : '<p class="sub peq">Crie um treino antes de montar uma aba.</p>') +
+        '<p class="sub peq">Os treinos marcados saem da aba atual e vão para esta.</p></form>',
+      botoes: [{ texto: 'Cancelar', valor: null }, { texto: 'Criar aba', classe: 'btn-primario', acao: function (f) {
+        var nome = String(f.querySelector('[name=aba]').value || '').trim().slice(0, 40);
+        var ids = Array.prototype.slice.call(f.querySelectorAll('input[type=checkbox]:checked')).map(function (c) { return c.value; });
+        if (!nome) throw new Error('Informe o nome da aba.');
+        if (!ids.length) throw new Error('Marque pelo menos um treino.');
+        return Promise.all(ids.map(function (id) { return API.definirAba(id, nome); })).then(function () { return nome; });
+      } }]
     });
   }
 
@@ -356,11 +382,12 @@
         '<button class="btn" id="btnModelo">' + ic('livro', 'p') + 'Usar treino pronto</button>' +
         '<button class="btn" id="btnImportar">' + ic('copiar', 'p') + 'Copiar de outro aluno</button>' +
         (treinos.length ? '<button class="btn btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + 'Imprimir</button>' : '') + '</div>' +
-        (abasNomes.length ? '<div class="card"><div class="sub peq" style="margin-bottom:8px">Abas do aluno: ele vê "Meu treino" (treinos sem aba) e uma aba para cada nome abaixo. Toque para renomear.</div><div class="chips">' +
-          abasNomes.map(function (n) {
+        (treinos.length ? '<div class="card"><div class="linha entre mb" style="gap:8px"><div class="sub peq">Abas do aluno: ele vê "Meu treino" (treinos sem aba) e uma aba para cada nome abaixo. Toque numa aba para renomear ou excluir.</div>' +
+          '<button class="btn btn-peq btn-primario" id="btnNovaAba">' + ic('mais', 'p') + 'Nova aba</button></div>' +
+          (abasNomes.length ? '<div class="chips">' + abasNomes.map(function (n) {
             return '<button type="button" class="chip" style="cursor:pointer;color:var(--texto)" data-renaba="' + esc(n) + '">' + esc(n) + ' (' +
               treinos.filter(function (t) { return t.aba === n; }).length + ') ' + ic('editar', 'p') + '</button>';
-          }).join('') + '</div></div>' : '') +
+          }).join('') + '</div>' : '<p class="sub peq">Nenhuma aba ainda.</p>') + '</div>' : '') +
         (treinos.length ? treinos.map(function (t, i) {
           return '<div class="card ' + (t.ativo ? '' : 'inativo') + '" style="' + (t.ativo ? '' : 'opacity:.6') + '">' +
             '<div class="card-titulo"><div class="letra" aria-hidden="true">' + esc(U.letraTreino(t.nome, i)) + '</div>' +
@@ -423,12 +450,19 @@
       $$('[data-renaba]', el).forEach(function (b) {
         b.onclick = function () {
           var de = b.dataset.renaba;
-          pedirAba('Renomear aba "' + de + '"', de, abasNomes, 'Vale para todos os treinos desta aba. Deixe vazio para devolvê-los a "Meu treino".')
-            .then(function (nome) { if (nome !== null && nome !== de) return API.renomearAba(aluno.id, de, nome).then(function () { U.toast('Aba atualizada.', 'ok'); return recarregar(); }); })
+          pedirAba('Aba "' + de + '"', de, abasNomes, 'Vale para todos os treinos desta aba. Excluir a aba não apaga treinos: eles voltam para "Meu treino".', { excluir: true })
+            .then(function (r) {
+              if (r && r.excluir) {
+                if (!confirm('Excluir a aba "' + de + '"? Os treinos dela voltam para "Meu treino".')) return;
+                return API.renomearAba(aluno.id, de, '').then(function () { U.toast('Aba excluída.', 'ok'); return recarregar(); });
+              }
+              if (r !== null && r !== de) return API.renomearAba(aluno.id, de, r).then(function () { U.toast('Aba atualizada.', 'ok'); return recarregar(); });
+            })
             .catch(U.erro);
         };
       });
       $('#btnModelo', el).onclick = function () { usarModelos(aluno).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
+      if ($('#btnNovaAba', el)) $('#btnNovaAba', el).onclick = function () { novaAba(treinos, abasNomes).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
       $('#btnImportar', el).onclick = function () { importarDeAluno(aluno).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
     });
   }
@@ -683,7 +717,8 @@
   function abaHistorico(el, aluno) {
     function desenhar() {
       return Promise.all([API.listarSessoes({ alunoId: aluno.id, limite: 500 }), API.listarTreinos(aluno.id)]).then(function (r) {
-        var sessoes = r[0];
+        var sessoes = r[0], porSessao = {};
+        sessoes.forEach(function (x) { porSessao[x.id] = x; });
         var totalEx = {};
         r[1].forEach(function (t) { totalEx[t.id] = t.exercicios.length; });
         var feitas = sessoes.filter(function (s) { return s.status === 'concluido'; });
@@ -710,14 +745,31 @@
           '<div class="card"><div class="card-titulo"><h3>Frequência — 12 semanas</h3></div><div class="mapa" style="grid-template-columns:repeat(7,1fr);max-width:260px;grid-auto-flow:row">' + celulas + '</div></div>' +
           (sessoes.length ? '<div class="lista">' + sessoes.map(function (s) {
             var min = U.duracaoMin(s.iniciado_em, s.concluido_em);
-            return '<div class="item" style="cursor:default"><div class="cresce">' +
+            return '<button class="item" data-sessao="' + s.id + '"><div class="cresce">' +
               '<div class="linha entre nowrap"><b class="trunc">' + esc(s.treino_nome) + '</b>' + statusSessao(s) + '</div>' +
               '<div class="sub peq">' + U.dataHoraBR(s.iniciado_em) + ' · ' + U.duracaoTxt(min) +
               ' · ' + contarFeitos(s, totalEx[s.treino_id]) + ' exercícios' + (s.esforco ? ' · esforço ' + s.esforco + '/10' : '') + '</div>' +
               (s.comentario ? '<div class="ex-obs">' + esc(s.comentario) + '</div>' : '') +
-              cargasDaSessao(s) + '</div></div>';
+              cargasDaSessao(s) + '</div>' + ic('editar', 'p chevron') + '</button>';
           }).join('') + '</div>' : '<div class="card">' + U.vazio('historico', 'Nenhum treino registrado ainda.') + '</div>');
+        $$('[data-sessao]', el).forEach(function (b) { b.onclick = function () { editarSessao(porSessao[b.dataset.sessao]); }; });
       });
+    }
+    function editarSessao(s) {
+      return U.modal({
+        titulo: 'Treino de ' + U.dataBR(s.iniciado_em),
+        html: '<form class="campos"><div class="inteiro"><label>' + esc(s.treino_nome) + ' — esforço (1 a 10)</label><input name="esforco" type="number" min="1" max="10" value="' + (s.esforco || '') + '"></div>' +
+          '<div class="inteiro"><label>Comentário</label><textarea name="comentario" maxlength="1000">' + esc(s.comentario) + '</textarea></div>' +
+          '<p class="sub peq">Excluir remove este treino do histórico, junto com as cargas e o item da turma que ele gerou.</p></form>',
+        botoes: [
+          { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
+            if (!confirm('Excluir este treino feito? As cargas e recordes dele também saem.')) return false;
+            return API.excluirSessao(s.id);
+          } },
+          { texto: 'Cancelar', valor: null },
+          { texto: 'Salvar', classe: 'btn-primario', acao: function (f) { return API.editarSessao(s.id, U.valoresForm(f)); } }
+        ]
+      }).then(function (r) { if (r) desenhar(); }).catch(U.erro);
     }
     App.aoEvento(function (ev) { if (ev.tabela === 'sessoes' && ev.novo && ev.novo.aluno_id === aluno.id) desenhar(); });
     return desenhar();

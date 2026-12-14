@@ -1162,3 +1162,54 @@ begin
      {"exercicio":"Alongamento de ombros","series":"2","repeticoes":"30s"},
      {"exercicio":"Posição da criança","series":"1","repeticoes":"60s"}]'::jsonb);
 end $$;
+
+-- ---------------------------------------------------------------------
+-- EDIÇÃO DE CARGAS (professor corrige uma carga; os recordes são recalculados)
+-- ---------------------------------------------------------------------
+
+-- Refaz a marca de recorde de um exercício, em ordem cronológica: vale só carga maior que a melhor anterior.
+create or replace function public.recalcular_recordes(p_aluno uuid, p_chave text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.registros_carga r
+     set recorde = coalesce(r.carga_kg > (
+           select max(p.carga_kg) from public.registros_carga p
+            where p.aluno_id = r.aluno_id and p.chave = r.chave and p.feito_em < r.feito_em), false)
+   where r.aluno_id = p_aluno and r.chave = p_chave;
+end;
+$$;
+
+create or replace function public.editar_registro_carga(p_id uuid, p_carga text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  r public.registros_carga;
+  c text := left(trim(coalesce(p_carga, '')), 60);
+begin
+  select * into r from public.registros_carga where id = p_id;
+  if not found or not public.gerencia_aluno(r.aluno_id) then
+    raise exception 'Sem permissão para editar esta carga.';
+  end if;
+  if c = '' then raise exception 'Informe a carga.'; end if;
+  update public.registros_carga set carga_txt = c, carga_kg = public.numero_da_carga(c) where id = p_id;
+  perform public.recalcular_recordes(r.aluno_id, r.chave);
+end;
+$$;
+
+create or replace function public.excluir_registro_carga(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare r public.registros_carga;
+begin
+  select * into r from public.registros_carga where id = p_id;
+  if not found or not public.gerencia_aluno(r.aluno_id) then
+    raise exception 'Sem permissão para excluir esta carga.';
+  end if;
+  delete from public.registros_carga where id = p_id;
+  perform public.recalcular_recordes(r.aluno_id, r.chave);
+end;
+$$;
+
+revoke execute on function public.recalcular_recordes(uuid, text) from public, anon, authenticated;
+revoke execute on function public.editar_registro_carga(uuid, text) from public, anon;
+revoke execute on function public.excluir_registro_carga(uuid) from public, anon;
+grant execute on function public.editar_registro_carga(uuid, text) to authenticated;
+grant execute on function public.excluir_registro_carga(uuid) to authenticated;
