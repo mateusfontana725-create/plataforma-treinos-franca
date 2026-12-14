@@ -592,7 +592,7 @@
         var tipo = e.tipo || (/\d\s*(s|seg|segs|segundos|min)\b/i.test(String(e.repeticoes || '')) ? 'tempo' : 'reps');
         return '<div class="editor-ex" data-ex>' +
           '<div class="linha cab-ex"><span class="ex-num">' + (i + 1) + '</span>' +
-            '<input data-c="exercicio" list="bibLista" placeholder="Nome do exercício" value="' + esc(e.exercicio) + '" maxlength="200">' +
+            '<div class="ac-wrap"><input data-c="exercicio" autocomplete="off" placeholder="Nome do exercício (busca na biblioteca)" value="' + esc(e.exercicio) + '" maxlength="200"><div class="ac-lista" hidden></div></div>' +
             '<div class="acoes-ex"><button type="button" class="btn btn-peq btn-fantasma" data-m="-1" title="Subir">' + ic('cima', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-fantasma" data-m="1" title="Descer">' + ic('baixo', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-fantasma" data-dup title="Duplicar">' + ic('copiar', 'p') + '</button>' +
@@ -625,7 +625,6 @@
         '<a class="voltar" href="' + cfg.voltar + '">' + ic('esquerda', 'p') + esc(cfg.voltarTexto) + '</a>' +
         '<h1>' + cfg.titulo + '</h1><p class="sub mb">' + cfg.sub + '</p>' +
         '<div id="usarModelo"></div>' +
-        '<datalist id="bibLista">' + bib.map(function (b) { return '<option value="' + esc(b.nome) + '">' + esc(b.grupo) + '</option>'; }).join('') + '</datalist>' +
         '<div class="card"><div class="campos resp">' +
           '<div class="inteiro"><label>Nome do treino *</label><input id="tNome" maxlength="120" value="' + esc(treino.nome) + '" placeholder="A - Peito e Tríceps"></div>' +
           '<div class="inteiro"><label>Orientações gerais</label><textarea id="tDesc" maxlength="2000" placeholder="Aquecimento, intervalo, cardio no final...">' + esc(treino.descricao) + '</textarea></div>' +
@@ -651,6 +650,39 @@
 
       var exs = $('#exs', el);
       el.addEventListener('input', function () { alterado = true; });
+
+      // Busca na biblioteca enquanto digita (ou ao tocar no campo, mostra os primeiros).
+      function mostrarSugestoes(inp) {
+        var box = inp.parentNode.querySelector('.ac-lista');
+        var t = semAcento(inp.value.trim());
+        var achados = bib.filter(function (b) {
+          return !t || semAcento(b.nome).indexOf(t) >= 0 || semAcento(b.grupo).indexOf(t) >= 0;
+        }).slice(0, 8);
+        if (!achados.length) { box.hidden = true; return; }
+        box.innerHTML = achados.map(function (b) {
+          return '<button type="button" class="ac-item" data-ac="' + esc(b.nome) + '"><b>' + esc(b.nome) + '</b>' +
+            (b.grupo ? ' <span class="sub peq">' + esc(b.grupo) + '</span>' : '') + '</button>';
+        }).join('');
+        box.hidden = false;
+      }
+      function fecharSugestoes(inp) { var box = inp.parentNode.querySelector('.ac-lista'); if (box) box.hidden = true; }
+      exs.addEventListener('focusin', function (e) { if (e.target.dataset.c === 'exercicio') mostrarSugestoes(e.target); });
+      exs.addEventListener('input', function (e) { if (e.target.dataset.c === 'exercicio') mostrarSugestoes(e.target); });
+      exs.addEventListener('focusout', function (e) {
+        if (e.target.dataset.c === 'exercicio') setTimeout(function () { fecharSugestoes(e.target); }, 150);
+      });
+      // mousedown (e não click) para o campo não perder o foco antes da escolha
+      exs.addEventListener('mousedown', function (e) {
+        var it = e.target.closest('[data-ac]');
+        if (!it) return;
+        e.preventDefault();
+        var inp = it.closest('.ac-wrap').querySelector('input');
+        inp.value = it.dataset.ac;
+        fecharSugestoes(inp);
+        alterado = true;
+        inp.dispatchEvent(new Event('change', { bubbles: true }));   // preenche vídeo e observação
+      });
+
       exs.addEventListener('change', function (e) {
         if (e.target.dataset.c !== 'exercicio') return;
         var b = bibPorNome[e.target.value.trim().toLowerCase()];

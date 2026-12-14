@@ -380,3 +380,14 @@ details > summary::-webkit-details-marker { display: none; }
 .cat-chips button { flex: none; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--borda); background: var(--bg-2); color: var(--texto-2); font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; }
 .cat-chips button.ativa { background: var(--acento-bg); color: var(--acento-2); border-color: var(--acento); }
 @media (max-width: 380px) { .nav a { font-size: .62rem; } }
+
+/* Busca de exercício da biblioteca dentro do editor de treino */
+.ac-wrap { position: relative; flex: 1; min-width: 0; }
+.ac-wrap input { width: 100%; }
+.ac-lista { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; max-height: 260px; overflow-y: auto; background: var(--card-2); border: 1px solid var(--borda); border-radius: 12px; box-shadow: var(--sombra); padding: 4px; }
+.ac-lista[hidden] { display: none; }
+.ac-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 10px; color: var(--texto); font: inherit; cursor: pointer; }
+.ac-item:hover, .ac-item:focus { background: var(--acento-bg); outline: none; }
+.editor-ex .cab-ex { flex-wrap: wrap; align-items: center; }
+.editor-ex .cab-ex .ac-wrap { flex: 1 1 180px; min-width: 0; }
+.editor-ex .cab-ex .acoes-ex { margin-left: auto; }
