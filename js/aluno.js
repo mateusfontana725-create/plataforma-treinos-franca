@@ -364,8 +364,10 @@
     var blocos = blocosDe(treino.exercicios), blocoDo = {};
     blocos.forEach(function (g, bi) { g.forEach(function (i) { blocoDo[i] = bi; }); });
     function blocoFeito(bi) { return blocos[bi].every(function (i) { return progresso[treino.exercicios[i].id].feito; }); }
+    var circuito = treino.modalidade === 'funcional';        // circuito: tudo junto, sem "um por vez"
     var modo = 'foco', atual = 0;
     try { modo = localStorage.getItem('tf_modo_sessao') === 'lista' ? 'lista' : 'foco'; } catch (e) { /* ignora */ }
+    if (circuito) modo = 'lista';
     for (var q = 0; q < treino.exercicios.length; q++) { if (!progresso[treino.exercicios[q].id].feito) { atual = q; break; } }
     // próximo bloco (exercício ou bi-set) que ainda tem algo por fazer, depois do bloco de "de"
     function proximoPendente(de) {
@@ -395,12 +397,12 @@
     }
     function setModo(m) {
       modo = m;
-      try { localStorage.setItem('tf_modo_sessao', m); } catch (e) { /* ignora */ }
+      if (!circuito) try { localStorage.setItem('tf_modo_sessao', m); } catch (e) { /* ignora */ }
       $('#foco', el).hidden = m !== 'foco';
       $('#exs', el).hidden = m === 'foco';
       document.body.classList.toggle('foco-ativo', m === 'foco');
       $('#btnModo', el).innerHTML = ic('play', 'p') + 'Um por vez';
-      $('#btnModo', el).style.display = m === 'foco' ? 'none' : '';
+      $('#btnModo', el).style.display = (m === 'foco' || circuito) ? 'none' : '';
       if (m === 'foco') renderFoco(); else { renderLista(); atualizar(); }
     }
 
@@ -412,8 +414,7 @@
       fimDesc = Date.now() + seg * 1000;
       var box = $('#descanso');
       box.innerHTML = '<div class="descanso-flutuante">' + ic('relogio') + '<div class="cresce"><div class="sub peq">Descanso</div><div class="tempo" id="tempoDesc"></div></div>' +
-        '<button class="btn btn-peq" id="maisDesc">+15s</button><button class="btn btn-peq btn-primario" id="pularDesc">Pular</button></div>';
-      $('#maisDesc').onclick = function () { fimDesc += 15000; };
+        '<button class="btn btn-peq btn-primario" id="pularDesc">Pular</button></div>';
       $('#pularDesc').onclick = pararDescanso;
       function tick() {
         var r = Math.max(0, Math.ceil((fimDesc - Date.now()) / 1000));
@@ -436,8 +437,8 @@
       var ir = ev.target.closest('[data-ir]');
       if (ir) { atual = +ir.dataset.ir; renderFoco(); return; }
       var mo = ev.target.closest('[data-modo]');
-      if (mo) { setModo(mo.dataset.modo); return; }
-      if (ev.target.closest('#btnModo')) { setModo('foco'); return; }
+      if (mo) { if (!circuito) setModo(mo.dataset.modo); return; }
+      if (ev.target.closest('#btnModo')) { if (!circuito) setModo('foco'); return; }
       if (ev.target.closest('[data-finalizar]')) { $('#btnFinalizar', el).click(); return; }
       var box = ev.target.closest('[data-ex]');
       if (!box) return;
