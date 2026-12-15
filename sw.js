@@ -1,5 +1,5 @@
 /* Service worker: deixa o app instalável, abre offline a "casca" e trata clique nas notificações. */
-var CACHE = 'treinos-v4';
+var CACHE = 'treinos-v5';
 var ARQUIVOS = ['./', 'index.html', 'css/estilo.css', 'js/config.js', 'js/api.js', 'js/app.js', 'js/comunidade.js', 'js/admin.js', 'js/aluno.js', 'img/icone.svg', 'img/icone-192.png'];
 
 self.addEventListener('install', function (e) {

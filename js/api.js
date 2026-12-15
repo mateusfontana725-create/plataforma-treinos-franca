@@ -206,10 +206,26 @@
 
       /* ---- Alunos ---- */
       listarAlunos: function () {
-        return sb.from('perfis').select('*').eq('papel', 'aluno').order('nome').then(ok);
+        return sb.from('perfis').select('*').eq('papel', 'aluno').eq('pendente', false).order('nome').then(ok);
       },
       obterPerfil: function (id) {
         return sb.from('perfis').select('*').eq('id', id).maybeSingle().then(ok);
+      },
+      /* ---- Autocadastro (pedir acesso pelo link) ---- */
+      solicitarAcesso: function (d) {
+        return sb.rpc('solicitar_acesso', {
+          p_usuario: d.usuario, p_senha: d.senha, p_email: emailDoUsuario(d.usuario), p_nome: d.nome,
+          p_telefone: d.telefone || '', p_tipo: d.tipo === 'professor' ? 'professor' : 'aluno'
+        }).then(ok);
+      },
+      listarSolicitacoes: function () {
+        return sb.from('perfis').select('*').eq('pendente', true).order('pedido_em').then(ok);
+      },
+      aprovarSolicitacao: function (id, papel, professorId) {
+        return sb.rpc('aprovar_solicitacao', { p_id: id, p_papel: papel, p_professor: professorId || null }).then(ok);
+      },
+      recusarSolicitacao: function (id) {
+        return sb.rpc('recusar_solicitacao', { p_id: id }).then(ok);
       },
       criarAluno: function (d) {
         return sb.rpc('admin_criar_aluno', {
@@ -861,7 +877,7 @@
       listarAlunos: function () {
         return exec(function (db) {
           exigirEquipe();
-          return db.perfis.filter(function (p) { return p.papel === 'aluno' && gerencia(p.id); }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+          return db.perfis.filter(function (p) { return p.papel === 'aluno' && !p.pendente && gerencia(p.id); }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
         });
       },
       obterPerfil: function (id) {
@@ -877,6 +893,48 @@
           return db.perfis.filter(function (p) { return p.papel === 'admin' || p.papel === 'professor'; })
             .sort(function (a, b) { return a.nome.localeCompare(b.nome); });
         });
+      },
+      solicitarAcesso: function (d) {
+        return exec(function (db) {
+          if ((db.config_publica || {}).permitir_cadastro === 'nao') throw new Error('O cadastro pelo link está desativado. Fale com o administrador.');
+          var u = String(d.usuario || '').trim().toLowerCase();
+          if (!/^[a-z0-9._-]{3,40}$/.test(u)) throw new Error('Usuário inválido: use de 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado.');
+          if (String(d.senha || '').length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+          if (!String(d.nome || '').trim()) throw new Error('Informe o nome.');
+          if (db.perfis.some(function (p) { return p.usuario === u; })) throw new Error('Já existe alguém com o usuário "' + u + '".');
+          var tipo = d.tipo === 'professor' ? 'professor' : 'aluno', id = uuid();
+          db.perfis.push({ id: id, nome: d.nome.trim(), usuario: u, email: emailDoUsuario(u), papel: 'aluno', telefone: String(d.telefone || '').slice(0, 30),
+            nascimento: null, objetivo: '', observacoes: '', ativo: false, pendente: true, tipo_pedido: tipo, pedido_em: agoraISO(), criado_em: agoraISO(), professor_id: null });
+          db.senhas[id] = d.senha;
+          db.perfis.filter(function (p) { return p.papel === 'admin' && p.ativo; }).forEach(function (a) {
+            db.notificacoes.push({ id: uuid(), destinatario_id: a.id, tipo: 'solicitacao_acesso', titulo: 'Nova solicitação de acesso', corpo: d.nome.trim() + ' quer entrar como ' + tipo, aluno_id: null, lida: false, criado_em: agoraISO() });
+          });
+        }, true);
+      },
+      listarSolicitacoes: function () {
+        return exec(function (db) {
+          exigirAdmin();
+          return db.perfis.filter(function (p) { return p.pendente; }).sort(function (a, b) { return String(a.pedido_em).localeCompare(String(b.pedido_em)); });
+        });
+      },
+      aprovarSolicitacao: function (id, papel, professorId) {
+        return exec(function (db) {
+          exigirAdmin();
+          var p = perfilPorId(db, id);
+          if (!p || !p.pendente) throw new Error('Solicitação não encontrada.');
+          if (['aluno', 'professor', 'admin'].indexOf(papel) < 0) throw new Error('Função inválida.');
+          p.pendente = false; p.ativo = true; p.papel = papel; p.tipo_pedido = '';
+          p.professor_id = papel === 'aluno' ? (professorId || perfil.id) : null;
+        }, true);
+      },
+      recusarSolicitacao: function (id) {
+        return exec(function (db) {
+          exigirAdmin();
+          var p = perfilPorId(db, id);
+          if (!p || !p.pendente) throw new Error('Solicitação não encontrada.');
+          db.perfis = db.perfis.filter(function (x) { return x.id !== id; });
+          delete db.senhas[id];
+        }, true);
       },
       criarMembro: function (d) {
         return exec(function (db) {

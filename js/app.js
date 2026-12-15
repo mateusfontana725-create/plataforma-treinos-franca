@@ -268,8 +268,10 @@
         (API.demo ? '<div class="msg msg-aviso"><b>Modo demonstração</b> (Supabase não configurado em js/config.js).<br>' +
           'Dono: <b>admin</b> · Professora: <b>carla</b> · Aluno: <b>joao</b> (senha <b>demo</b> para todos)<br>' +
           '<span class="peq">Abra duas abas, uma de cada, para ver as notificações em tempo real.</span></div>' : '') +
+        (CFG.PERMITIR_CADASTRO === 'nao' ? '' : '<button type="button" class="btn btn-bloco mt" id="btnCadastro">Ainda não tenho cadastro · Solicitar acesso</button>') +
         '<p class="sub centro peq mt">Esqueceu a senha? Fale com seu professor.</p>' +
       '</div></div>';
+    if ($('#btnCadastro')) $('#btnCadastro').onclick = telaCadastro;
     $('#formLogin').onsubmit = function (e) {
       e.preventDefault();
       var btn = $('#btnEntrar');
@@ -277,7 +279,9 @@
       $('#msgLogin').innerHTML = '';
       API.entrar($('#lUsuario').value, $('#lSenha').value).then(function (p) {
         if (!p.ativo) {
-          return API.sair().then(function () { throw new Error('Seu acesso está desativado. Fale com seu professor.'); });
+          return API.sair().then(function () {
+            throw new Error(p.pendente ? 'Seu cadastro está aguardando aprovação do administrador. Assim que for liberado, é só entrar aqui.' : 'Seu acesso está desativado. Fale com seu professor.');
+          });
         }
         location.hash = '/';
         aoEntrar();
@@ -285,6 +289,53 @@
       }).catch(function (e) {
         $('#msgLogin').innerHTML = '<div class="msg msg-erro">' + esc(e.message) + '</div>';
         btn.disabled = false; btn.textContent = 'Entrar';
+      });
+    };
+  }
+
+  /* Autocadastro: a pessoa pede acesso; o administrador aprova e define a função. */
+  function telaCadastro() {
+    var tipo = 'aluno';
+    $('#app').innerHTML =
+      '<div class="tela-login"><div class="caixa-login">' +
+        '<div class="logo">' + ic('haltere') + '</div>' +
+        '<h1 class="centro">Solicitar acesso' + info('O administrador vai conferir o seu cadastro e liberar o acesso. Aluno ou professor é só um aviso para ele: quem decide a sua função é o administrador.') + '</h1>' +
+        '<form class="card mt" id="formCadastro" autocomplete="on">' +
+          '<label>Eu sou</label><div class="cat-chips" id="cadTipo"><button type="button" class="ativa" data-tipo="aluno">Aluno</button><button type="button" data-tipo="professor">Professor</button></div>' +
+          '<label for="cNome">Nome completo</label><input id="cNome" name="nome" required maxlength="120" autocomplete="name">' +
+          '<label for="cTel">Telefone / WhatsApp <span class="peq">(opcional)</span></label><input id="cTel" name="telefone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel">' +
+          '<label for="cUsuario">Usuário para entrar' + info('De 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado. Ex.: joao.silva') + '</label>' +
+          '<input id="cUsuario" name="usuario" required autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="ex.: joao.silva">' +
+          '<label for="cSenha">Senha <span class="peq">(mínimo 6 caracteres)</span></label><input id="cSenha" name="senha" type="password" required minlength="6" autocomplete="new-password">' +
+          '<label for="cSenha2">Repita a senha</label><input id="cSenha2" name="senha2" type="password" required minlength="6" autocomplete="new-password">' +
+          '<button class="btn btn-primario btn-bloco btn-grande mt" type="submit" id="btnEnviarCad">Enviar solicitação</button>' +
+          '<div id="msgCad"></div>' +
+        '</form>' +
+        '<button type="button" class="btn btn-fantasma btn-bloco mt" id="btnVoltarLogin">Já tenho cadastro · Entrar</button>' +
+      '</div></div>';
+    $('#btnVoltarLogin').onclick = telaLogin;
+    $('#cadTipo').onclick = function (e) {
+      var b = e.target.closest('[data-tipo]'); if (!b) return;
+      tipo = b.dataset.tipo;
+      $$('#cadTipo [data-tipo]').forEach(function (x) { x.classList.toggle('ativa', x === b); });
+    };
+    $('#cUsuario').oninput = function () { this.value = this.value.toLowerCase().replace(/\s+/g, ''); };
+    $('#formCadastro').onsubmit = function (e) {
+      e.preventDefault();
+      var msg = $('#msgCad'), btn = $('#btnEnviarCad');
+      if ($('#cSenha').value !== $('#cSenha2').value) { msg.innerHTML = '<div class="msg msg-erro">As senhas não são iguais.</div>'; return; }
+      btn.disabled = true; btn.textContent = 'Enviando...'; msg.innerHTML = '';
+      var usuario = $('#cUsuario').value.trim().toLowerCase();
+      API.solicitarAcesso({ nome: $('#cNome').value.trim(), telefone: $('#cTel').value.trim(), usuario: usuario, senha: $('#cSenha').value, tipo: tipo }).then(function () {
+        $('#app').innerHTML =
+          '<div class="tela-login"><div class="caixa-login"><div class="logo">' + ic('check') + '</div>' +
+          '<h1 class="centro">Solicitação enviada!</h1>' +
+          '<div class="card mt centro"><p>Assim que o administrador aprovar, você já pode entrar com o usuário <b>' + esc(usuario) + '</b> e a senha que criou.</p></div>' +
+          '<button type="button" class="btn btn-primario btn-bloco btn-grande mt" id="btnVoltarLogin2">Voltar para o login</button></div></div>';
+        $('#btnVoltarLogin2').onclick = telaLogin;
+      }).catch(function (er) {
+        msg.innerHTML = '<div class="msg msg-erro">' + esc(er.message || er) + '</div>';
+        btn.disabled = false; btn.textContent = 'Enviar solicitação';
       });
     };
   }
@@ -458,6 +509,7 @@
     var p = API.perfil();
     if (ehEquipe(p)) {
       if (n.tipo === 'mensagem' && n.aluno_id) return '/mensagens/' + n.aluno_id;
+      if (n.tipo === 'solicitacao_acesso') return '/solicitacoes';
       if (n.aluno_id) return '/aluno/' + n.aluno_id + '/historico';
       return '/notificacoes';
     }
@@ -663,7 +715,7 @@
   window.Tema = Tema;
 
   // Configurações editáveis pelo app (tabela config_publica) sobrepõem as de js/config.js.
-  var MAPA_CONFIG = { nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR', link_app: 'LINK_APP' };
+  var MAPA_CONFIG = { permitir_cadastro: 'PERMITIR_CADASTRO', nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR', link_app: 'LINK_APP' };
   var PADRAO_CONFIG = {};
   Object.keys(MAPA_CONFIG).forEach(function (k) { PADRAO_CONFIG[k] = CFG[MAPA_CONFIG[k]] || ''; });
   function aplicarConfig(o) {

@@ -125,6 +125,7 @@
             '<div class="cabecalho-pagina"><div><h1>Olá, ' + esc(API.perfil().nome.split(' ')[0]) + '</h1>' +
               '<p class="sub">' + new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) + '</p></div>' +
               '<div class="btns">' + seletorFiltro(profs) + '<a class="btn btn-primario" href="#/alunos/novo">' + ic('mais', 'p') + 'Novo aluno</a></div></div>' +
+            '<div id="avisoSolicitacoes"></div>' +
             '<div class="grade grade-4 mb">' +
               '<div class="stat ' + (agora.length ? 'destaque' : '') + '"><div class="valor">' + agora.length + '</div><div class="rotulo">Treinando agora</div></div>' +
               '<div class="stat"><div class="valor">' + deHoje.length + '</div><div class="rotulo">Treinos hoje</div></div>' +
@@ -177,6 +178,11 @@
             '</div></div>';
           var f = $('#filtroProf', el);
           if (f) f.onchange = function () { filtroProfessor(f.value); desenhar(); };
+          if (ehAdmin()) API.listarSolicitacoes().then(function (l) {
+            var box = $('#avisoSolicitacoes', el);
+            if (box && l.length) box.innerHTML = '<a class="card" href="#/solicitacoes" style="display:flex;gap:10px;align-items:center;color:inherit;text-decoration:none;border-color:var(--acento)">' +
+              ic('usuario') + '<div class="cresce"><b>' + l.length + (l.length === 1 ? ' pessoa pediu acesso' : ' pessoas pediram acesso') + '</b><div class="sub peq">Toque para aceitar ou recusar</div></div>' + ic('direita') + '</a>';
+          }).catch(function () {});
         });
     }
     App.aoEvento(function (ev) { if (ev.tabela === 'sessoes') desenhar(); });
@@ -547,6 +553,63 @@
       });
     });
   }
+
+  /* ================================================================
+   * Solicitações de acesso (autocadastro pelo link)
+   * ================================================================ */
+  App.rota('/solicitacoes', function (el) {
+    return Promise.all([API.listarSolicitacoes(), carregarEquipe()]).then(function (r) {
+      var lista = r[0], equipe = r[1] || [], porId = {};
+      lista.forEach(function (x) { porId[x.id] = x; });
+      var rotuloTipo = { aluno: 'Aluno', professor: 'Professor' };
+      el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Solicitações de acesso' +
+        U.info('Quem pede acesso pelo link aparece aqui. O tipo que a pessoa escolheu (aluno ou professor) é só um aviso: você decide a função ao aceitar.') + '</h1></div></div>' +
+        (lista.length ? lista.map(function (x) {
+          return '<div class="card"><div class="linha nowrap">' + U.avatar(x.nome, 'g') + '<div class="cresce"><h3 class="trunc" style="margin:0">' + esc(x.nome) + '</h3>' +
+            '<div class="sub peq">' + esc(x.usuario) + (x.telefone ? ' · ' + esc(x.telefone) : '') + ' · pediu ' + U.relativo(x.pedido_em || x.criado_em) + '</div>' +
+            '<div style="margin-top:4px"><span class="badge badge-acento">Disse ser: ' + esc(rotuloTipo[x.tipo_pedido] || 'Aluno') + '</span></div></div></div>' +
+            '<div class="btns mt"><button class="btn btn-primario" data-aceitar="' + x.id + '">' + ic('check', 'p') + 'Aceitar</button>' +
+            '<button class="btn btn-perigo" data-recusar="' + x.id + '">Recusar</button></div></div>';
+        }).join('') : '<div class="card">' + U.vazio('usuario', 'Nenhuma solicitação no momento.') + '</div>') + '</div>';
+
+      function aceitar(x) {
+        var equipeAtiva = equipe.filter(function (p) { return p.ativo !== false; });
+        return U.modal({
+          titulo: 'Aceitar ' + x.nome,
+          html: '<form class="campos"><div class="inteiro"><label>Quem é essa pessoa?' + U.info('Define o que ela pode ver. Aluno: só os próprios treinos. Professor: gerencia os alunos dele. Administrador: vê e altera tudo.') + '</label>' +
+            '<select name="papel" id="apPapel"><option value="aluno"' + (x.tipo_pedido !== 'professor' ? ' selected' : '') + '>Aluno</option>' +
+            '<option value="professor"' + (x.tipo_pedido === 'professor' ? ' selected' : '') + '>Professor</option><option value="admin">Administrador</option></select></div>' +
+            '<div class="inteiro" id="apProfBox"><label>Professor responsável</label><select name="professor">' + equipeAtiva.map(function (p) {
+              return '<option value="' + p.id + '"' + (p.id === API.perfil().id ? ' selected' : '') + '>' + esc(p.nome) + (p.papel === 'admin' ? ' (administrador)' : '') + '</option>';
+            }).join('') + '</select></div></form>',
+          aoAbrir: function (f) {
+            var sel = f.querySelector('#apPapel'), box = f.querySelector('#apProfBox');
+            function ajustar() { box.hidden = sel.value !== 'aluno'; }
+            sel.onchange = ajustar; ajustar();
+          },
+          botoes: [{ texto: 'Cancelar', valor: null }, { texto: 'Aceitar', classe: 'btn-primario', acao: function (f) {
+            var v = U.valoresForm(f);
+            if (v.papel === 'admin') {
+              return U.confirmar('Tornar administrador', 'Tornar <b>' + esc(x.nome) + '</b> ADMINISTRADOR? Vai ver e alterar tudo, inclusive a equipe.', 'Tornar administrador', false).then(function (ok) {
+                if (!ok) return false;
+                return API.aprovarSolicitacao(x.id, 'admin', null);
+              });
+            }
+            return API.aprovarSolicitacao(x.id, v.papel, v.papel === 'aluno' ? v.professor : null);
+          } }]
+        });
+      }
+      el.onclick = function (ev) {
+        var a = ev.target.closest('[data-aceitar]'), c = ev.target.closest('[data-recusar]');
+        if (a) aceitar(porId[a.dataset.aceitar]).then(function (ok) { if (ok) { U.toast('Acesso liberado.', 'ok'); App.navegar(); } }).catch(U.erro);
+        if (c) {
+          var x = porId[c.dataset.recusar];
+          U.confirmar('Recusar solicitação', 'Recusar o pedido de <b>' + esc(x.nome) + '</b>? O cadastro é apagado e a pessoa não consegue entrar.', 'Recusar', true)
+            .then(function (ok) { if (ok) return API.recusarSolicitacao(x.id).then(function () { U.toast('Solicitação recusada.', 'ok'); App.navegar(); }); }).catch(U.erro);
+        }
+      };
+    });
+  }, SO_ADMIN);
 
   /* ---------- Editor de treino (do aluno ou treino pronto) ---------- */
   App.rota('/aluno/:id/treino/:tid', function (el, params) {
@@ -1613,6 +1676,9 @@
           }).join('') + '</div>' +
           '<div class="linha mt"><label style="margin:0">Outra cor</label><input type="color" id="corLivre" value="' + esc(pub.cor_acento || '#ff7a1a') + '" style="width:56px;height:38px;padding:2px">' +
           '<button class="btn" id="btnCorPadrao">Voltar ao padrão</button></div></div>' +
+        '<div class="card"><h3>Cadastro pelo link' + U.info('Quando ligado, a tela de login mostra “Ainda não tenho cadastro”. Quem pedir acesso só entra depois que você aceitar em Solicitações.') + '</h3>' +
+          '<label class="linha nowrap" style="cursor:pointer"><input type="checkbox" id="cfgCadastro"' + (pub.permitir_cadastro === 'nao' ? '' : ' checked') + ' style="width:auto"> Permitir que novas pessoas solicitem acesso</label>' +
+          '<div class="mt"><a class="btn" href="#/solicitacoes">' + ic('usuario', 'p') + 'Ver solicitações</a></div></div>' +
         '<div class="card"><h3>Meu perfil</h3><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
         '<div class="card"><h3>Link da plataforma' + U.info('É o mesmo link para você e para os alunos. Cada um vê só o que pode.') + '</h3>' +
           (U.ehLinkPreview(U.linkApp()) ? '<div class="msg msg-aviso">Este é um link de <b>teste</b> da Vercel (pede login na Vercel). Preencha o <b>link oficial</b> acima.</div>' : '') +
@@ -1636,6 +1702,11 @@
           CFG.NOME_ACADEMIA = v.nome_academia || CFG.NOME_ACADEMIA;
           return App.recarregarConfig();
         }).then(function () { U.toast('Salvo! Já aparece para todos.', 'ok'); App.navegar(); }).catch(U.erro);
+      };
+      $('#cfgCadastro', el).onchange = function (e) {
+        API.salvarConfigPublica({ permitir_cadastro: e.target.checked ? 'sim' : 'nao' })
+          .then(function () { return App.recarregarConfig(); })
+          .then(function () { U.toast(e.target.checked ? 'Cadastro pelo link ligado.' : 'Cadastro pelo link desligado.', 'ok'); }).catch(U.erro);
       };
       function salvarCor(hex) {
         window.Tema.definirCor(hex);

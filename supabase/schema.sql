@@ -240,9 +240,14 @@ select u.id, split_part(u.email, '@', 1), split_part(u.email, '@', 1) || '-' || 
 from auth.users u
 where not exists (select 1 from public.perfis p where p.id = u.id);
 
+-- Autocadastro: quem pede acesso pelo link fica "pendente" (sem acesso) até o administrador aprovar.
+alter table public.perfis add column if not exists pendente    boolean not null default false;
+alter table public.perfis add column if not exists tipo_pedido text    not null default '';   -- o que a pessoa disse ser: 'aluno' ou 'professor'
+alter table public.perfis add column if not exists pedido_em   timestamptz;
+
 -- Alunos que já existiam ficam com o (primeiro) administrador como professor.
 update public.perfis set professor_id = (select id from public.perfis where papel = 'admin' order by criado_em limit 1)
-where papel = 'aluno' and professor_id is null;
+where papel = 'aluno' and professor_id is null and not pendente;
 
 
 -- ---------------------------------------------------------------------
@@ -1280,3 +1285,63 @@ update public.modelos_treino m set modalidade = 'livre',
                 from jsonb_array_elements(m.exercicios) e)
 where m.dono_id is null and m.categoria = 'Alongamento' and m.modalidade = 'musculacao';
 update public.modelos_treino set modalidade = 'funcional' where dono_id is null and categoria = 'Funcional' and modalidade = 'musculacao';
+
+-- ---------------------------------------------------------------------
+-- AUTOCADASTRO por link: a pessoa pede acesso, o administrador aceita (e define a função) ou recusa
+-- ---------------------------------------------------------------------
+create or replace function public.solicitar_acesso(
+  p_usuario text, p_senha text, p_email text, p_nome text, p_telefone text default '', p_tipo text default 'aluno'
+) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_id uuid;
+  v_usuario text := lower(trim(p_usuario));
+  v_tipo text := case when p_tipo = 'professor' then 'professor' else 'aluno' end;
+begin
+  if coalesce((select valor from public.config_publica where chave = 'permitir_cadastro'), 'sim') = 'nao' then
+    raise exception 'O cadastro pelo link está desativado. Fale com o administrador.';
+  end if;
+  if split_part(lower(trim(coalesce(p_email, ''))), '@', 1) <> v_usuario then raise exception 'Dados inválidos.'; end if;
+  if (select count(*) from public.perfis where pendente) >= 50 then
+    raise exception 'Há muitas solicitações aguardando aprovação. Fale com o administrador.';
+  end if;
+  v_id := public._criar_login(v_usuario, p_senha, p_email, p_nome);
+  update public.perfis set papel = 'aluno', ativo = false, pendente = true, professor_id = null,
+    tipo_pedido = v_tipo, telefone = left(coalesce(p_telefone, ''), 30), pedido_em = now()
+  where id = v_id;
+  insert into public.notificacoes (destinatario_id, tipo, titulo, corpo)
+  select id, 'solicitacao_acesso', 'Nova solicitação de acesso', trim(p_nome) || ' quer entrar como ' || v_tipo
+  from public.perfis where papel = 'admin' and ativo;
+end;
+$$;
+
+create or replace function public.aprovar_solicitacao(p_id uuid, p_papel text, p_professor uuid default null) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.eh_admin() then raise exception 'Só o administrador aprova solicitações.'; end if;
+  if p_papel not in ('aluno', 'professor', 'admin') then raise exception 'Função inválida.'; end if;
+  if not exists (select 1 from public.perfis where id = p_id and pendente) then raise exception 'Solicitação não encontrada.'; end if;
+  if p_papel = 'aluno' and p_professor is not null
+     and not exists (select 1 from public.perfis where id = p_professor and papel in ('admin', 'professor')) then
+    raise exception 'Professor inválido.';
+  end if;
+  update public.perfis set pendente = false, ativo = true, papel = p_papel, tipo_pedido = '',
+    professor_id = case when p_papel = 'aluno' then coalesce(p_professor, auth.uid()) else null end
+  where id = p_id;
+end;
+$$;
+
+create or replace function public.recusar_solicitacao(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.eh_admin() then raise exception 'Só o administrador recusa solicitações.'; end if;
+  if not exists (select 1 from public.perfis where id = p_id and pendente) then raise exception 'Solicitação não encontrada.'; end if;
+  delete from auth.users where id = p_id;   -- apaga o login e o perfil
+end;
+$$;
+
+revoke execute on function public.aprovar_solicitacao(uuid, text, uuid) from public, anon;
+revoke execute on function public.recusar_solicitacao(uuid) from public, anon;
+grant execute on function public.solicitar_acesso(text, text, text, text, text, text) to anon, authenticated;
+grant execute on function public.aprovar_solicitacao(uuid, text, uuid) to authenticated;
+grant execute on function public.recusar_solicitacao(uuid) to authenticated;
