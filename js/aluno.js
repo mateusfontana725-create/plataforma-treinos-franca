@@ -108,8 +108,9 @@
       // sugere o próximo treino da sequência (depois do último treino do plano concluído)
       var sugerido = null;
       if (treinos.length) {
-        var ult = concluidas.filter(function (s) { return s.treino_id; })[0];
-        var idx = ult ? treinos.map(function (t) { return t.id; }).indexOf(ult.treino_id) : -1;
+        var ids = treinos.map(function (t) { return t.id; });
+        var ult = concluidas.filter(function (s) { return s.treino_id && ids.indexOf(s.treino_id) >= 0; })[0];   // último treino do plano que ele terminou
+        var idx = ult ? ids.indexOf(ult.treino_id) : -1;
         sugerido = treinos[(idx + 1) % treinos.length];
       }
       var hora = new Date().getHours();
@@ -132,6 +133,20 @@
           '<div class="cresce"><div class="titulo trunc"><b>' + esc(t.nome) + '</b></div><div class="sub peq">' + t.exercicios.length + ' exercícios' +
           (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div></div>' +
           (sugerido && sugerido.id === t.id && !aberta ? '<span class="badge badge-acento">Próximo</span>' : '') + ic('direita', 'p chevron') + '</div></a>';
+      }
+
+      // destaque: o treino da vez na sequência (os outros continuam à escolha, logo abaixo)
+      function destaqueHtml() {
+        if (!sugerido || aberta) return '';
+        var pos = treinos.indexOf(sugerido), M = window.MODALIDADES[sugerido.modalidade] || window.MODALIDADES.musculacao;
+        var ultimaVez = concluidas.filter(function (s) { return s.treino_id === sugerido.id; })[0];
+        return '<a class="destaque-treino" href="#/treino/' + sugerido.id + '"><div class="sub peq" style="color:inherit;opacity:.85">' + ic('play', 'p') +
+          ' Treino da vez' + (treinos.length > 1 ? ' · ' + (pos + 1) + ' de ' + treinos.length : '') + '</div>' +
+          '<div class="dt-nome">' + esc(sugerido.nome) + '</div>' +
+          '<div class="dt-info">' + esc(M.nome) + ' · ' + sugerido.exercicios.length + ' ' + (sugerido.exercicios.length === 1 ? M.item.toLowerCase() : M.itens) +
+          (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div>' +
+          '<span class="btn btn-grande btn-bloco dt-btn">Ver e começar' + ic('direita', 'p') + '</span></a>' +
+          (treinos.length > 1 ? '<p class="sub peq" style="margin:6px 4px 0">Quer fazer outro hoje? Escolha em “Outros treinos” abaixo.</p>' : '');
       }
 
       function painel() {
@@ -161,11 +176,12 @@
         (aberta ? '<a class="card linha nowrap" href="#/sessao/' + aberta.id + '" style="border-color:var(--ok);text-decoration:none;color:inherit">' +
           '<span class="pulso"></span><div class="cresce"><b>Treino em andamento</b><div class="sub peq">' + esc(aberta.treino_nome) +
           ' · começou ' + U.horaBR(aberta.iniciado_em) + '</div></div><span class="btn btn-ok btn-peq">Continuar</span></a>' : '') +
+        destaqueHtml() +
         '<div class="card"><div class="card-titulo"><h3>Esta semana</h3>' +
           (seq > 1 ? '<span class="badge badge-acento">' + ic('fogo', 'p') + seq + ' semanas seguidas</span>' : '') + '</div>' + semanaHtml(sessoes) +
           '<div class="linha mt sub peq"><span><b style="color:var(--texto)">' + noMes + '</b> treino(s) este mês</span><span>·</span><span><b style="color:var(--texto)">' + concluidas.length + '</b> no total</span></div></div>' +
         (perfil.observacoes ? '<div class="msg msg-aviso mb"><b>Recado do professor:</b> ' + esc(perfil.observacoes) + '</div>' : '') +
-        '<div class="linha entre"><h2 style="margin:6px 0 10px">' + (abas.length > 1 ? 'Treinar' : 'Meus treinos') + '</h2>' +
+        '<div class="linha entre"><h2 style="margin:6px 0 10px">' + (sugerido && !aberta && treinos.length > 1 ? 'Outros treinos' : abas.length > 1 ? 'Treinar' : 'Meus treinos') + '</h2>' +
           (treinos.length ? '<button class="btn btn-peq btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + '</button>' : '') + '</div>' +
         '<div id="abasInicio"></div><div id="painelInicio"></div></div>';
 

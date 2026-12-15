@@ -488,3 +488,8 @@ html[data-tema="claro"] .modal-fundo { background: rgba(20, 28, 48, .45); }
 .ex.proximo{outline:2px solid var(--acento);outline-offset:2px;transition:outline .2s}
 
 .cat-chips.chips-quebra{flex-wrap:wrap;overflow:visible;margin-bottom:8px}
+
+.destaque-treino{display:block;margin:0 0 14px;padding:16px;border-radius:var(--raio,16px);background:var(--acento);color:var(--acento-txt);text-decoration:none;box-shadow:0 8px 24px var(--acento-glow)}
+.destaque-treino .dt-nome{font-size:1.4rem;font-weight:900;margin:6px 0 2px;overflow-wrap:anywhere}
+.destaque-treino .dt-info{font-size:.85rem;opacity:.9;margin-bottom:12px}
+.destaque-treino .dt-btn{background:var(--acento-txt);color:var(--acento);justify-content:center;font-weight:800}
