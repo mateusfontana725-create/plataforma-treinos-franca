@@ -304,6 +304,15 @@
       tSalvar = setTimeout(function () { API.salvarProgresso(sessao.id, progresso).catch(function () { /* tenta de novo na próxima */ }); }, 900);
     }
 
+    var circuito = treino.modalidade === 'funcional';        // circuito: tudo junto, sem "um por vez"
+    // segundos de descanso depois deste exercício (0 = sem descanso; em circuito, vazio também é sem descanso)
+    function descansoDe(e) {
+      var bl = blocosDe(treino.exercicios), g = null, k = treino.exercicios.indexOf(e);
+      for (var b = 0; b < bl.length; b++) if (bl[b].indexOf(k) >= 0) g = bl[b];
+      var v = e.descanso || (g ? treino.exercicios[g[0]].descanso : '');
+      if (!String(v || '').trim()) return circuito ? 0 : 60;
+      return segundosDescanso(v);
+    }
     function exHtml(e, i) {
         var p = progresso[e.id];
         return '<div class="ex" data-ex="' + e.id + '"><div class="ex-cab"><button class="ex-num" data-feito style="border:0;cursor:pointer" aria-label="Marcar como feito">' + (i + 1) + '</button>' +
@@ -312,14 +321,20 @@
           '<div class="series">' + p.series.map(function (ok, j) {
             return '<button class="serie ' + (ok ? 'ok' : '') + '" data-serie="' + j + '" aria-label="Série ' + (j + 1) + '">' + (ok ? '✓' : j + 1) + '</button>';
           }).join('') + '</div>' +
+          (circuito && i < treino.exercicios.length - 1 ? '<div class="elo-circuito">' + (descansoDe(e) > 0
+            ? ic('relogio', 'p') + 'Descanso de ' + descansoDe(e) + 's, depois vá para o próximo'
+            : '↓ Sem descanso: passe direto para o próximo exercício') + '</div>' : '') +
           (modDe(treino).cargaSessao ? '<div class="carga-usada"><span class="sub peq">Carga que usei:</span><input data-carga placeholder="' + esc(e.carga || 'ex.: 20 kg') + '" value="' + esc(p.carga || '') + '" maxlength="40"></div>' +
           ultimoRecordeHtml(ultimas[chaveEx(e.exercicio)]) : '') + '</div>';
     }
 
     el.innerHTML = '<div class="pagina">' +
       '<div class="sessao-topo"><div class="linha entre nowrap"><div class="cresce"><b class="trunc" style="display:block">' + esc(treino.nome) + '</b>' +
-        '<span class="sub peq" id="txtProg"></span></div><span class="cronometro" id="cron">00:00</span><button class="btn btn-peq" id="btnModo" style="margin-left:8px"></button></div>' +
+        '<span class="sub peq" id="txtProg"></span></div><span class="cronometro" id="cron">00:00</span><button class="btn btn-peq" id="btnModo" style="margin-left:8px"></button>' +
+        '<button class="btn btn-peq btn-fantasma" data-cancelar aria-label="Cancelar treino" title="Cancelar treino" style="margin-left:6px">' + ic('x', 'p') + '</button></div>' +
         '<div class="barra-progresso" style="margin-top:8px"><div id="barra" style="width:0"></div></div></div>' +
+      (circuito ? '<div class="msg msg-aviso mb" style="margin-top:0"><b>Circuito:</b> faça os exercícios um após o outro, na ordem. Só descanse quando o treino indicar. ' +
+        U.info('Em cada exercício aparece se há descanso antes do próximo. Sem descanso, passe direto.') + '</div>' : '') +
       (treino.descricao ? '<div class="msg msg-aviso mb" style="margin-top:0">' + esc(treino.descricao) + '</div>' : '') +
       '<div id="exs"></div><div id="foco" class="foco" hidden></div>' +
       '<div class="btns mt"><button class="btn btn-ok btn-grande cresce" id="btnFinalizar">' + ic('check', 'p') + 'Finalizar treino</button></div>' +
@@ -364,7 +379,6 @@
     var blocos = blocosDe(treino.exercicios), blocoDo = {};
     blocos.forEach(function (g, bi) { g.forEach(function (i) { blocoDo[i] = bi; }); });
     function blocoFeito(bi) { return blocos[bi].every(function (i) { return progresso[treino.exercicios[i].id].feito; }); }
-    var circuito = treino.modalidade === 'funcional';        // circuito: tudo junto, sem "um por vez"
     var modo = 'foco', atual = 0;
     try { modo = localStorage.getItem('tf_modo_sessao') === 'lista' ? 'lista' : 'foco'; } catch (e) { /* ignora */ }
     if (circuito) modo = 'lista';
@@ -389,7 +403,8 @@
         '<div class="linha entre nowrap" style="margin-top:10px"><div class="cresce"><b class="trunc" style="display:block">' + esc(treino.nome) + '</b>' +
           '<span class="sub peq">' + (g.length > 1 ? rotuloBloco(g.length) + ' · exercícios ' + (g[0] + 1) + '–' + (g[g.length - 1] + 1) : 'Exercício ' + (g[0] + 1)) + ' de ' + n + '</span></div>' +
           '<span class="cronometro" id="cronFoco">' + cronTxt() + '</span>' +
-          '<button class="btn btn-peq" data-modo="lista" style="margin-left:8px">' + ic('menu', 'p') + 'Ver treino todo</button></div></div>' +
+          '<button class="btn btn-peq" data-modo="lista" style="margin-left:8px">' + ic('menu', 'p') + 'Ver treino todo</button>' +
+          '<button class="btn btn-peq btn-fantasma" data-cancelar aria-label="Cancelar treino" title="Cancelar treino" style="margin-left:6px">' + ic('x', 'p') + '</button></div></div>' +
         '<div class="foco-corpo">' + blocoHtml(g, cards) + '</div>' +
         '<div class="foco-rodape">' + (bi > 0 ? '<button class="btn" data-nav="-1">' + ic('esquerda', 'p') + 'Anterior</button>' : '<span></span>') +
           (bi < blocos.length - 1 ? '<button class="btn btn-primario" data-nav="1">Próximo' + ic('direita', 'p') + '</button>'
@@ -411,6 +426,7 @@
     function pararDescanso() { clearInterval(tDesc); tDesc = null; var d = $('#descanso'); if (d) d.innerHTML = ''; }
     function iniciarDescanso(seg) {
       pararDescanso();
+      if (!(seg > 0)) return;                       // descanso 0: sem cronômetro e sem aviso
       fimDesc = Date.now() + seg * 1000;
       var box = $('#descanso');
       box.innerHTML = '<div class="descanso-flutuante">' + ic('relogio') + '<div class="cresce"><div class="sub peq">Descanso</div><div class="tempo" id="tempoDesc"></div></div>' +
@@ -436,6 +452,7 @@
       if (nav) { atual = blocos[Math.max(0, Math.min(blocos.length - 1, blocoDo[atual] + (+nav.dataset.nav)))][0]; renderFoco(); return; }
       var ir = ev.target.closest('[data-ir]');
       if (ir) { atual = +ir.dataset.ir; renderFoco(); return; }
+      if (ev.target.closest('[data-cancelar]')) { $('#btnCancelar', el).click(); return; }
       var mo = ev.target.closest('[data-modo]');
       if (mo) { if (!circuito) setModo(mo.dataset.modo); return; }
       if (ev.target.closest('#btnModo')) { if (!circuito) setModo('foco'); return; }
@@ -460,7 +477,23 @@
           var gBloco = blocos[blocoDo[treino.exercicios.indexOf(e)]];
           var ultimoDoBloco = treino.exercicios[gBloco[gBloco.length - 1]] === e;
           if (acabouTudo) { pararDescanso(); U.toast('<b>Todos os exercícios feitos! 🎉</b>Toque em "Finalizar treino".', 'ok'); }
-          else if (ultimoDoBloco) iniciarDescanso(segundosDescanso(e.descanso || treino.exercicios[gBloco[0]].descanso));
+          else if (ultimoDoBloco) {
+            var segD = descansoDe(e);
+            if (segD > 0) iniciarDescanso(segD);
+            else {
+              pararDescanso();
+              // sem descanso: leva o aluno direto ao próximo exercício pendente (modo lista)
+              if (modo === 'lista' && blocoFeito(blocoDo[idxAntes])) {
+                var pr = proximoPendente(idxAntes);
+                var cartao = pr >= 0 ? $('#exs [data-ex="' + treino.exercicios[pr].id + '"]', el) : null;
+                if (cartao) {
+                  cartao.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  cartao.classList.add('proximo');
+                  setTimeout(function () { cartao.classList.remove('proximo'); }, 1800);
+                }
+              }
+            }
+          }
           // terminou todas as séries deste exercício: depois de um instante, mostra o próximo pendente
           if (modo === 'foco' && blocoFeito(blocoDo[idxAntes])) {
             var prox = proximoPendente(idxAntes);

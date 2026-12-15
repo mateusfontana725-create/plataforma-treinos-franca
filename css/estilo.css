@@ -483,3 +483,6 @@ html[data-tema="claro"] .modal-fundo { background: rgba(20, 28, 48, .45); }
 .tempo-campos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .tempo-campos label{font-size:.78rem;margin:0}
 .tempo-campos input{text-align:center;font-size:1.1rem}
+
+.elo-circuito{margin-top:8px;font-size:.8rem;font-weight:700;color:var(--acento-t);display:flex;align-items:center;gap:6px}
+.ex.proximo{outline:2px solid var(--acento);outline-offset:2px;transition:outline .2s}
