@@ -482,16 +482,18 @@ begin
   if coalesce(trim(p ->> 'nome'), '') = '' then raise exception 'Informe o nome do treino.'; end if;
 
   if v_id is null then
-    insert into public.treinos (aluno_id, nome, descricao, ordem, ativo, aba)
+    insert into public.treinos (aluno_id, nome, descricao, ordem, ativo, aba, modalidade)
     values ((p ->> 'aluno_id')::uuid, trim(p ->> 'nome'), coalesce(p ->> 'descricao', ''),
             coalesce((p ->> 'ordem')::int, 0), coalesce((p ->> 'ativo')::boolean, true),
-            left(trim(coalesce(p ->> 'aba', '')), 40))
+            left(trim(coalesce(p ->> 'aba', '')), 40),
+            case when p ->> 'modalidade' in ('musculacao','corrida','natacao','funcional','ciclismo','livre') then p ->> 'modalidade' else 'musculacao' end)
     returning id into v_id;
   else
     update public.treinos set
       nome = trim(p ->> 'nome'), descricao = coalesce(p ->> 'descricao', ''),
       ordem = coalesce((p ->> 'ordem')::int, ordem), ativo = coalesce((p ->> 'ativo')::boolean, ativo),
       aba = case when p ? 'aba' then left(trim(coalesce(p ->> 'aba', '')), 40) else aba end,
+      modalidade = case when p ->> 'modalidade' in ('musculacao','corrida','natacao','funcional','ciclismo','livre') then p ->> 'modalidade' else modalidade end,
       atualizado_em = now()
     where id = v_id;
     if not found then raise exception 'Treino não encontrado.'; end if;
@@ -502,12 +504,14 @@ begin
     if coalesce(trim(e ->> 'exercicio'), '') = '' then continue; end if;
     i := i + 1;
     insert into public.treino_exercicios
-      (treino_id, ordem, exercicio, series, repeticoes, carga, descanso, metodo, observacao, video_url, tipo, junto)
+      (treino_id, ordem, exercicio, series, repeticoes, carga, descanso, metodo, observacao, video_url, tipo, junto,
+       distancia, duracao, ritmo, estilo)
     values (v_id, i, trim(e ->> 'exercicio'), coalesce(e ->> 'series', ''), coalesce(e ->> 'repeticoes', ''),
             coalesce(e ->> 'carga', ''), coalesce(e ->> 'descanso', ''), coalesce(e ->> 'metodo', ''),
             coalesce(e ->> 'observacao', ''), coalesce(e ->> 'video_url', ''),
             case when e ->> 'tipo' in ('reps', 'tempo') then e ->> 'tipo' else '' end,
-            lower(coalesce(e ->> 'junto', '')) in ('true', 'sim', '1'));
+            lower(coalesce(e ->> 'junto', '')) in ('true', 'sim', '1'),
+            coalesce(e ->> 'distancia', ''), coalesce(e ->> 'duracao', ''), coalesce(e ->> 'ritmo', ''), coalesce(e ->> 'estilo', ''));
   end loop;
   return v_id;
 end;
@@ -1253,3 +1257,26 @@ create policy testes_equipe on public.testes_fisicos for all
 create policy testes_aluno on public.testes_fisicos for all
   using (aluno_id = auth.uid()) with check (aluno_id = auth.uid());
 grant select, insert, update, delete on public.testes_fisicos to authenticated;
+
+-- ---------------------------------------------------------------------
+-- MODALIDADES: musculação, corrida, natação, funcional, ciclismo e livre (cada uma com seus campos)
+-- ---------------------------------------------------------------------
+alter table public.treinos        add column if not exists modalidade text not null default 'musculacao';
+alter table public.modelos_treino add column if not exists modalidade text not null default 'musculacao';
+alter table public.treino_exercicios add column if not exists distancia text not null default '';
+alter table public.treino_exercicios add column if not exists duracao   text not null default '';
+alter table public.treino_exercicios add column if not exists ritmo     text not null default '';
+alter table public.treino_exercicios add column if not exists estilo    text not null default '';
+
+-- Treinos prontos de exemplo: ajusta a modalidade (só os que ainda estão na padrão e foram criados pelo sistema)
+update public.modelos_treino m set modalidade = 'corrida',
+  exercicios = (select coalesce(jsonb_agg(case when e ? 'repeticoes' and not e ? 'duracao'
+                  then (e - 'repeticoes') || jsonb_build_object('duracao', e ->> 'repeticoes') else e end), '[]'::jsonb)
+                from jsonb_array_elements(m.exercicios) e)
+where m.dono_id is null and m.categoria = 'Corrida' and m.modalidade = 'musculacao';
+update public.modelos_treino m set modalidade = 'livre',
+  exercicios = (select coalesce(jsonb_agg(case when e ? 'repeticoes' and not e ? 'duracao'
+                  then (e - 'repeticoes') || jsonb_build_object('duracao', e ->> 'repeticoes') else e end), '[]'::jsonb)
+                from jsonb_array_elements(m.exercicios) e)
+where m.dono_id is null and m.categoria = 'Alongamento' and m.modalidade = 'musculacao';
+update public.modelos_treino set modalidade = 'funcional' where dono_id is null and categoria = 'Funcional' and modalidade = 'musculacao';

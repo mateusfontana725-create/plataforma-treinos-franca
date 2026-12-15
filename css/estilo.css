@@ -472,3 +472,10 @@ html[data-tema="claro"] .modal-fundo { background: rgba(20, 28, 48, .45); }
 .info-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--borda);
   background: var(--card-2); color: var(--texto-2); font: italic 700 .8rem/1 Georgia, serif; cursor: pointer; padding: 0; vertical-align: middle; margin-left: 6px; flex: none; }
 .info-btn:hover { color: var(--acento-t); border-color: var(--acento); }
+
+.linha-mod { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--card); border: 1px solid var(--borda); border-radius: 12px; cursor: pointer; }
+.linha-mod:hover { border-color: var(--acento); }
+.linha-mod .badge { margin-left: 6px; }
+.campos > *, .modal, .modal-corpo, .cat-chips { min-width: 0; }
+.cat-chips { max-width: 100%; }
+[hidden] { display: none !important; }

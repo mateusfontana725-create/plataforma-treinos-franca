@@ -13,7 +13,54 @@
   var DOMINIO = String(CFG.DOMINIO_LOGIN || 'alunos.treinosfranca.app').trim().toLowerCase();
   var MODO_DEMO = !(URL_SB && CHAVE_SB);
 
-  var CAMPOS_EX = ['exercicio', 'series', 'repeticoes', 'carga', 'descanso', 'metodo', 'observacao', 'video_url', 'tipo', 'junto'];
+  var CAMPOS_EX = ['exercicio', 'series', 'repeticoes', 'carga', 'descanso', 'metodo', 'observacao', 'video_url', 'tipo', 'junto', 'distancia', 'duracao', 'ritmo', 'estilo'];
+
+  /* Modalidades de treino: cada uma tem os seus campos.
+   * campos: o que aparece no formulário (campo do banco, rótulo, exemplo)
+   * texto:  ordem das colunas no texto colado (separado por ;)
+   * biblioteca: usa a biblioteca de exercícios (musculação e funcional)  | cargaSessao: o aluno informa a carga que usou */
+  var MODALIDADES = {
+    musculacao: { nome: 'Musculação', item: 'Exercício', itens: 'exercícios', ph: 'Nome do exercício (busca na biblioteca)', biblioteca: true, cargaSessao: true, extras: ['tipo', 'junto', 'metodo'],
+      campos: [['series', 'Séries', '4'], ['repeticoes', 'Reps ou tempo', '10-12 ou 40s'], ['carga', 'Carga', '20 kg'], ['descanso', 'Descanso', '60s']],
+      texto: ['exercicio', 'series', 'repeticoes', 'carga', 'descanso', 'observacao', 'junto'],
+      cabecalho: 'Exercício; Séries; Repetições; Carga; Descanso; Observação; Bi-set',
+      exemplo: 'Supino reto; 4; 10; 20kg; 60s; Descer devagar; sim\nCrucifixo; 3; 12; 8kg; 60s; ;\nPrancha; 3; 40s; ; 30s',
+      regra: 'Repetições: número ou faixa (8-12); para exercício por tempo escreva a unidade (40s). Carga com unidade (20kg). Bi-set: "sim" se for feito junto com o exercício da linha seguinte.' },
+    corrida: { nome: 'Corrida', item: 'Etapa', itens: 'etapas', ph: 'Etapa (ex.: Aquecimento, Tiros, Trote leve)', biblioteca: false, cargaSessao: false, extras: [],
+      campos: [['series', 'Repetições', '8'], ['distancia', 'Distância', '400 m'], ['duracao', 'Tempo', '10 min'], ['ritmo', 'Ritmo', '5:30/km'], ['descanso', 'Recuperação', '1 min']],
+      texto: ['exercicio', 'series', 'distancia', 'duracao', 'ritmo', 'descanso', 'observacao'],
+      cabecalho: 'Etapa; Repetições; Distância; Tempo; Ritmo; Recuperação; Observação',
+      exemplo: 'Aquecimento; 1; ; 10min; 6:30/km; ;\nTiros; 8; 400m; ; 4:30/km; 1min; Forte\nDesaquecimento; 1; ; 5min; ; ;',
+      regra: 'Repetições = quantas vezes repete a etapa (tiros). Distância com unidade (400m, 5km). Ritmo ex.: 5:30/km.' },
+    natacao: { nome: 'Natação', item: 'Etapa', itens: 'etapas', ph: 'Etapa (ex.: Aquecimento, Série principal)', biblioteca: false, cargaSessao: false, extras: [],
+      campos: [['series', 'Repetições', '4'], ['distancia', 'Distância', '100 m'], ['estilo', 'Estilo', 'Crawl'], ['ritmo', 'Ritmo / tempo', '1:50/100m'], ['descanso', 'Descanso', '30s']],
+      texto: ['exercicio', 'series', 'distancia', 'estilo', 'ritmo', 'descanso', 'observacao'],
+      cabecalho: 'Etapa; Repetições; Distância; Estilo; Ritmo; Descanso; Observação',
+      exemplo: 'Aquecimento; 1; 200m; Crawl; ; ;\nSérie principal; 8; 100m; Crawl; 1:50/100m; 20s; Respirar a cada 3\nSolto; 1; 100m; Costas; ; ;',
+      regra: 'Estilo: crawl, costas, peito, borboleta ou medley. Distância em metros (100m).' },
+    funcional: { nome: 'Funcional', item: 'Exercício', itens: 'exercícios', ph: 'Nome do exercício (busca na biblioteca)', biblioteca: true, cargaSessao: true, extras: ['junto', 'metodo'],
+      campos: [['series', 'Voltas / séries', '3'], ['repeticoes', 'Repetições', '15'], ['duracao', 'Duração', '30s'], ['carga', 'Carga', '12 kg'], ['descanso', 'Descanso', '20s']],
+      texto: ['exercicio', 'series', 'repeticoes', 'duracao', 'carga', 'descanso', 'observacao'],
+      cabecalho: 'Exercício; Séries; Repetições; Duração; Carga; Descanso; Observação',
+      exemplo: 'Burpee; 4; 10; ; ; 20s;\nPrancha; 4; ; 40s; ; 20s;\nKettlebell swing; 4; 15; ; 12kg; 20s; Quadril firme',
+      regra: 'Use Repetições OU Duração (40s) em cada exercício.' },
+    ciclismo: { nome: 'Ciclismo', item: 'Etapa', itens: 'etapas', ph: 'Etapa (ex.: Aquecimento, Subida, Giro leve)', biblioteca: false, cargaSessao: false, extras: [],
+      campos: [['series', 'Repetições', '5'], ['duracao', 'Tempo', '30 min'], ['distancia', 'Distância', '10 km'], ['ritmo', 'Cadência / velocidade', '80 rpm'], ['descanso', 'Recuperação', '2 min']],
+      texto: ['exercicio', 'series', 'duracao', 'distancia', 'ritmo', 'descanso', 'observacao'],
+      cabecalho: 'Etapa; Repetições; Tempo; Distância; Cadência; Recuperação; Observação',
+      exemplo: 'Aquecimento; 1; 10min; ; 80rpm; ;\nSubida; 5; 3min; ; 60rpm; 2min; Em pé\nGiro leve; 1; 10min; ; 90rpm; ;',
+      regra: 'Cadência em rpm ou velocidade em km/h.' },
+    livre: { nome: 'Outro (alongamento, mobilidade...)', curto: 'Outro', item: 'Atividade', itens: 'atividades', ph: 'Atividade (ex.: Alongamento de posterior)', biblioteca: false, cargaSessao: false, extras: [],
+      campos: [['series', 'Séries', '2'], ['duracao', 'Duração', '30s']],
+      texto: ['exercicio', 'series', 'duracao', 'observacao'],
+      cabecalho: 'Atividade; Séries; Duração; Observação',
+      exemplo: 'Alongamento de posterior; 2; 30s;\nMobilidade de quadril; 2; 45s; Devagar\nRespiração; 1; 3min;',
+      regra: 'Serve para alongamento, mobilidade, yoga, caminhada, aquecimento...' }
+  };
+  var ORDEM_MODALIDADES = ['musculacao', 'corrida', 'natacao', 'funcional', 'ciclismo', 'livre'];
+  var ALIAS_MODALIDADE = { musculacao: ['musculacao', 'academia', 'treino', 'forca', 'hipertrofia'], corrida: ['corrida', 'running', 'run'], natacao: ['natacao', 'piscina', 'nado'],
+    funcional: ['funcional', 'circuito', 'crossfit', 'hiit'], ciclismo: ['ciclismo', 'bike', 'pedal', 'bicicleta'], livre: ['livre', 'outro', 'outros', 'alongamento', 'mobilidade', 'yoga', 'caminhada'] };
+  window.MODALIDADES = MODALIDADES; window.ORDEM_MODALIDADES = ORDEM_MODALIDADES; window.ALIAS_MODALIDADE = ALIAS_MODALIDADE;
   var CAMPOS_AV = ['data', 'peso', 'altura', 'gordura', 'cintura', 'quadril', 'peito', 'braco', 'coxa', 'observacoes'];
 
   function emailDoUsuario(u) {
@@ -218,7 +265,7 @@
       },
       salvarTreino: function (t) {
         var p = {
-          id: t.id || null, aluno_id: t.aluno_id, nome: t.nome, descricao: t.descricao || '', aba: String(t.aba || '').trim().slice(0, 40),
+          id: t.id || null, aluno_id: t.aluno_id, nome: t.nome, descricao: t.descricao || '', aba: String(t.aba || '').trim().slice(0, 40), modalidade: t.modalidade || 'musculacao',
           ordem: t.ordem || 0, ativo: t.ativo !== false,
           exercicios: (t.exercicios || []).map(function (e) {
             var o = {}; CAMPOS_EX.forEach(function (c) { o[c] = String(e[c] || ''); }); return o;
@@ -248,7 +295,7 @@
       },
       salvarModelo: function (m) {
         var d = {
-          nome: String(m.nome || '').trim(), categoria: m.categoria || '', descricao: m.descricao || '', publico: !!m.publico, atualizado_em: new Date().toISOString(),
+          nome: String(m.nome || '').trim(), categoria: m.categoria || '', descricao: m.descricao || '', publico: !!m.publico, modalidade: MODALIDADES[m.modalidade] ? m.modalidade : 'musculacao', atualizado_em: new Date().toISOString(),
           exercicios: (m.exercicios || []).map(function (e) { var o = {}; CAMPOS_EX.forEach(function (c) { if (e[c]) o[c] = String(e[c]); }); return o; })
         };
         if (!d.nome) return Promise.reject(new Error('Informe o nome do treino.'));
@@ -573,6 +620,15 @@
       db.sessoes.forEach(function (x) { if (x.modelo_id === undefined) x.modelo_id = null; });
       db.modelos_treino = db.modelos_treino || [];
       db.modelos_treino.forEach(function (m) { if (m.publico === undefined) m.publico = false; });
+      db.treinos.forEach(function (t) { if (!t.modalidade) t.modalidade = 'musculacao'; });
+      db.modelos_treino.forEach(function (m) {
+        if (m.modalidade) return;
+        var c = String(m.categoria || '').toLowerCase();
+        m.modalidade = c === 'corrida' ? 'corrida' : c === 'funcional' ? 'funcional' : c === 'alongamento' ? 'livre' : 'musculacao';
+        if (m.modalidade === 'corrida' || m.modalidade === 'livre') {      // tempo vai para o campo "Tempo/Duração"
+          (m.exercicios || []).forEach(function (e) { if (e.repeticoes && !e.duracao) { e.duracao = e.repeticoes; delete e.repeticoes; } });
+        }
+      });
       if (!db.modelos_treino.some(function (m) { return m.publico; })) {
         [['Corrida leve - 30 minutos', 'Corrida', 'Ritmo em que dá para conversar. Hidrate-se antes e depois.',
           [['Caminhada de aquecimento', '1', '5 min'], ['Corrida leve', '1', '20 min'], ['Caminhada para desacelerar', '1', '5 min']]],
@@ -950,6 +1006,7 @@
             db.treinos.push(reg);
           }
           reg.nome = t.nome.trim(); reg.descricao = t.descricao || ''; reg.ordem = t.ordem || 0; reg.aba = String(t.aba || '').trim().slice(0, 40);
+          reg.modalidade = MODALIDADES[t.modalidade] ? t.modalidade : 'musculacao';
           reg.ativo = t.ativo !== false; reg.atualizado_em = agoraISO();
           db.treino_exercicios = db.treino_exercicios.filter(function (e) { return e.treino_id !== reg.id; });
           var i = 0;
@@ -1010,6 +1067,7 @@
           if (reg && perfil.papel !== 'admin' && reg.dono_id !== perfil.id) throw new Error('Sem permissão: este treino pronto é da academia, só o administrador altera.');
           if (!reg) { reg = { id: uuid(), criado_em: agoraISO(), dono_id: perfil.id }; db.modelos_treino.push(reg); }
           reg.nome = m.nome.trim(); reg.categoria = m.categoria || ''; reg.descricao = m.descricao || ''; reg.publico = !!m.publico; reg.atualizado_em = agoraISO();
+          reg.modalidade = MODALIDADES[m.modalidade] ? m.modalidade : 'musculacao';
           reg.exercicios = (m.exercicios || []).map(function (e) { var o = {}; CAMPOS_EX.forEach(function (c) { if (e[c]) o[c] = String(e[c]); }); return o; });
           return reg.id;
         }, true);

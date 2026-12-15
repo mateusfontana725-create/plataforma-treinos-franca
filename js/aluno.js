@@ -42,8 +42,15 @@
       return blocoHtml(g, g.map(function (i) { return cardFn(exs[i], i); }).join(''));
     }).join('');
   }
-  function chips(e) {
-    return [['series', 'Séries'], ['repeticoes', (e.tipo === 'tempo' || (!e.tipo && ehTempo(e.repeticoes))) ? 'Tempo' : 'Reps'], ['carga', 'Carga'], ['descanso', 'Descanso']].filter(function (c) { return e[c[0]]; })
+  function modDe(t) { return window.MODALIDADES[t && t.modalidade] || window.MODALIDADES.musculacao; }
+  function chips(e, M) {
+    M = M || window.MODALIDADES.musculacao;
+    return M.campos.map(function (c) {
+      var rot = c[1];
+      if (c[0] === 'repeticoes' && M === window.MODALIDADES.musculacao) rot = (e.tipo === 'tempo' || (!e.tipo && ehTempo(e.repeticoes))) ? 'Tempo' : 'Reps';
+      if (c[0] === 'series' && M === window.MODALIDADES.musculacao) rot = 'Séries';
+      return [c[0], rot];
+    }).filter(function (c) { return e[c[0]]; })
       .map(function (c) { return '<span class="chip"><b>' + c[1] + '</b>' + esc(e[c[0]]) + '</span>'; }).join('') +
       (e.metodo ? '<span class="chip"><b>Método</b>' + esc(e.metodo) + '</span>' : '');
   }
@@ -197,8 +204,8 @@
       (t.descricao ? '<div class="msg msg-aviso mb">' + esc(t.descricao) + '</div>' : '<div class="mb"></div>') +
       htmlBlocos(t.exercicios, function (e, i) {
         return '<div class="ex"><div class="ex-cab"><span class="ex-num">' + (i + 1) + '</span><div class="cresce">' +
-          '<div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e) + '</div>' +
-          ultimoRecordeHtml(mapa[chaveEx(e.exercicio)]) +
+          '<div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e, modDe(t)) + '</div>' +
+          (modDe(t).cargaSessao ? ultimoRecordeHtml(mapa[chaveEx(e.exercicio)]) : '') +
           (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') +
           '</div>' + linkVideo(e) + '</div></div>';
       }) +
@@ -255,7 +262,7 @@
       var buscar = s.treino_id ? API.obterTreino(s.treino_id)
         : s.modelo_id ? API.obterProntoAluno(s.modelo_id).then(function (m) {
           // treino da biblioteca: os exercícios não têm id próprio, então usamos a posição
-          return m && { id: null, nome: m.nome, descricao: m.descricao, exercicios: (m.exercicios || []).map(function (e, i) { return Object.assign({ id: 'm' + i }, e); }) };
+          return m && { id: null, nome: m.nome, descricao: m.descricao, modalidade: m.modalidade, exercicios: (m.exercicios || []).map(function (e, i) { return Object.assign({ id: 'm' + i }, e); }) };
         }) : Promise.resolve(null);
       return Promise.all([buscar, API.listarRegistrosCarga(p.id).catch(function () { return []; })]).then(function (r) {
         if (!r[0]) {
@@ -284,7 +291,7 @@
       p.nome = e.exercicio;
       // carga automática: começa com a carga mais alta (recorde) que o aluno já fez neste exercício (ele pode trocar)
       var mc = ultimas[chaveEx(e.exercicio)];
-      if (!p.carga && mc) p.carga = (mc.recorde && mc.recorde.carga_txt) || mc.ultima.carga_txt;
+      if (modDe(treino).cargaSessao && !p.carga && mc) p.carga = (mc.recorde && mc.recorde.carga_txt) || mc.ultima.carga_txt;
       var n = numSeries(e.series);
       p.series = (p.series || []).slice(0, n);
       while (p.series.length < n) p.series.push(false);
@@ -300,13 +307,13 @@
     function exHtml(e, i) {
         var p = progresso[e.id];
         return '<div class="ex" data-ex="' + e.id + '"><div class="ex-cab"><button class="ex-num" data-feito style="border:0;cursor:pointer" aria-label="Marcar como feito">' + (i + 1) + '</button>' +
-          '<div class="cresce"><div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e) + '</div>' +
+          '<div class="cresce"><div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e, modDe(treino)) + '</div>' +
           (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') + '</div>' + linkVideo(e) + '</div>' +
           '<div class="series">' + p.series.map(function (ok, j) {
             return '<button class="serie ' + (ok ? 'ok' : '') + '" data-serie="' + j + '" aria-label="Série ' + (j + 1) + '">' + (ok ? '✓' : j + 1) + '</button>';
           }).join('') + '</div>' +
-          '<div class="carga-usada"><span class="sub peq">Carga que usei:</span><input data-carga placeholder="' + esc(e.carga || 'ex.: 20 kg') + '" value="' + esc(p.carga || '') + '" maxlength="40"></div>' +
-          ultimoRecordeHtml(ultimas[chaveEx(e.exercicio)]) + '</div>';
+          (modDe(treino).cargaSessao ? '<div class="carga-usada"><span class="sub peq">Carga que usei:</span><input data-carga placeholder="' + esc(e.carga || 'ex.: 20 kg') + '" value="' + esc(p.carga || '') + '" maxlength="40"></div>' +
+          ultimoRecordeHtml(ultimas[chaveEx(e.exercicio)]) : '') + '</div>';
     }
 
     el.innerHTML = '<div class="pagina">' +

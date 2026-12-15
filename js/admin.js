@@ -391,8 +391,7 @@
             (t.descricao ? '<p class="sub">' + esc(t.descricao) + '</p>' : '') +
             '<ol class="sub" style="margin:6px 0 12px;padding-left:22px">' + t.exercicios.map(function (e) {
               return '<li><span style="color:var(--texto)">' + esc(e.exercicio) + '</span>' + (e.junto === true || e.junto === 'true' ? ' <span class="badge badge-acento">bi-set ↓</span>' : '') +
-                (e.series || e.repeticoes ? ' — ' + esc(e.series) + (e.series && e.repeticoes ? 'x' : '') + esc(e.repeticoes) : '') +
-                (e.carga ? ' · ' + esc(e.carga) : '') + '</li>';
+                (resumoEx(e, t.modalidade) ? ' — ' + esc(resumoEx(e, t.modalidade)) : '') + '</li>';
             }).join('') + '</ol>' +
             '<div class="btns">' +
               '<a class="btn btn-peq btn-primario" href="#/aluno/' + aluno.id + '/treino/' + t.id + '">' + ic('editar', 'p') + 'Editar</a>' +
@@ -499,7 +498,7 @@
           var nome = t.nome;
           while (usados.indexOf(nome.toLowerCase()) >= 0) nome += ' (cópia)';
           usados.push(nome.toLowerCase());
-          return API.salvarTreino({ aluno_id: destinoId, nome: nome, descricao: t.descricao, ativo: true, ordem: ++ordem, exercicios: t.exercicios });
+          return API.salvarTreino({ aluno_id: destinoId, nome: nome, descricao: t.descricao, ativo: true, ordem: ++ordem, exercicios: t.exercicios, modalidade: t.modalidade });
         });
       }, Promise.resolve()).then(function () { return treinos.length; });
     });
@@ -581,55 +580,83 @@
   }, A);
 
 
-  /* ---------- Importar treino a partir de texto (estilo CSV com ponto e vírgula) ---------- */
-  var EXEMPLO_TEXTO = 'TREINO; A - Peito e Tríceps; Aquecer 5 min na esteira\nExercício; Séries; Repetições; Carga; Descanso; Observação; Bi-set\nSupino reto; 4; 10; 20kg; 60s; Descer devagar; sim\nCrucifixo; 3; 12; 8kg; 60s; ; \nPrancha; 3; 40s; ; 30s';
-  var INSTRUCOES_IA = 'Converta o treino que eu ditar para o formato abaixo, sem explicações e sem formatação extra (apenas o texto puro).\n\n' +
-    'Regras:\n' +
-    '- Colunas separadas por ponto e vírgula (;). Uma linha por exercício.\n' +
-    '- Primeira linha: TREINO; nome do treino; orientações gerais (opcional)\n' +
-    '- Segunda linha (cabeçalho): Exercício; Séries; Repetições; Carga; Descanso; Observação; Bi-set\n' +
-    '- Séries e Repetições: só números (repetições pode ser faixa, ex.: 8-12). Para exercício por tempo, escreva a unidade em Repetições (ex.: 40s ou 1min).\n' +
-    '- Carga: com unidade (ex.: 20kg). Se não houver, deixe vazio.\n' +
-    '- Descanso: ex.: 60s.\n' +
-    '- Bi-set: escreva "sim" se o exercício é feito junto com o exercício da linha seguinte; senão deixe vazio.\n' +
-    '- Campo sem informação fica vazio (mantenha os ; para não deslocar as colunas).\n\n' +
-    'Exemplo:\n' + EXEMPLO_TEXTO + '\n';
+  /* ---------- Importar treino a partir de texto (colunas separadas por ponto e vírgula) ---------- */
+  var MODALIDADES = window.MODALIDADES, ORDEM_MOD = window.ORDEM_MODALIDADES;
+  function semAcentoTxt(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
+  function modalidadePorPalavra(t) {
+    var n = semAcentoTxt(t);
+    for (var k = 0; k < ORDEM_MOD.length; k++) if (window.ALIAS_MODALIDADE[ORDEM_MOD[k]].indexOf(n) >= 0) return ORDEM_MOD[k];
+    return '';
+  }
+  function exemploDe(id) {
+    var M = MODALIDADES[id];
+    return (M.curto || M.nome.split(' ')[0]) + '; Nome do treino; Orientações gerais (opcional)\n' + M.cabecalho + '\n' + M.exemplo;
+  }
+  var EXEMPLO_TEXTO = exemploDe('musculacao');
+  function instrucoesIA() {
+    var t = 'Converta o treino que eu ditar para o formato abaixo, sem explicações e sem formatação extra (somente o texto puro).\n\n' +
+      'Regras gerais:\n' +
+      '- Colunas separadas por ponto e vírgula (;). Uma linha por exercício/etapa.\n' +
+      '- PRIMEIRA linha: CATEGORIA; nome do treino; orientações gerais (opcional). A categoria é uma destas palavras: ' +
+        ORDEM_MOD.map(function (k) { return (MODALIDADES[k].curto || MODALIDADES[k].nome); }).join(', ') + '.\n' +
+      '- SEGUNDA linha: o cabeçalho da categoria (veja abaixo).\n' +
+      '- Campo sem informação fica vazio (mantenha os ; para não deslocar as colunas).\n' +
+      '- Se o texto tiver mais de um treino, gere um bloco para cada um, separados por uma linha em branco.\n\n' +
+      'Formatos por categoria:\n';
+    ORDEM_MOD.forEach(function (k) {
+      var M = MODALIDADES[k];
+      t += '\n[' + (M.curto || M.nome) + ']\nCabeçalho: ' + M.cabecalho + '\nObservações: ' + M.regra + '\nExemplo:\n' + exemploDe(k) + '\n';
+    });
+    return t;
+  }
 
-  // texto -> { nome, descricao, exercicios[], avisos[] }
-  function interpretarTreinoTexto(texto) {
+  // texto -> { modalidade, nome, descricao, exercicios[], avisos[] }
+  function interpretarTreinoTexto(texto, modalidadeAtual) {
     var linhas = String(texto || '').replace(/\r/g, '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
     var sep = /;/.test(texto) ? ';' : (/\t/.test(texto) ? '\t' : (/\|/.test(texto) ? '|' : ';'));
-    var cols = ['exercicio', 'series', 'repeticoes', 'carga', 'descanso', 'observacao', 'junto', 'metodo', 'video_url'];
-    var res = { nome: '', descricao: '', exercicios: [], avisos: [] }, treinos = 0;
-    function norm(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
-    var apelidos = { exercicio: 'exercicio', nome: 'exercicio', series: 'series', serie: 'series', repeticoes: 'repeticoes', reps: 'repeticoes', rep: 'repeticoes',
-      carga: 'carga', peso: 'carga', descanso: 'descanso', intervalo: 'descanso', observacao: 'observacao', obs: 'observacao', observacoes: 'observacao',
-      biset: 'junto', junto: 'junto', metodo: 'metodo', tecnica: 'metodo', video: 'video_url', link: 'video_url' };
+    var res = { modalidade: '', nome: '', descricao: '', exercicios: [], avisos: [] }, treinos = 0;
+    var mod = modalidadeAtual || 'musculacao', cols = MODALIDADES[mod].texto.slice();
+    var apelidos = { exercicio: 'exercicio', etapa: 'exercicio', atividade: 'exercicio', nome: 'exercicio', series: 'series', serie: 'series', voltas: 'series',
+      repeticoes: 'repeticoes', reps: 'repeticoes', rep: 'repeticoes', carga: 'carga', peso: 'carga', descanso: 'descanso', intervalo: 'descanso', recuperacao: 'descanso',
+      observacao: 'observacao', obs: 'observacao', observacoes: 'observacao', biset: 'junto', junto: 'junto', metodo: 'metodo', tecnica: 'metodo', video: 'video_url', link: 'video_url',
+      distancia: 'distancia', dist: 'distancia', tempo: 'duracao', duracao: 'duracao', ritmo: 'ritmo', pace: 'ritmo', cadencia: 'ritmo', velocidade: 'ritmo', estilo: 'estilo', nado: 'estilo' };
+    function campoDe(txt) {
+      var c = apelidos[semAcentoTxt(txt)];
+      if (!c) return '';
+      var tem = MODALIDADES[mod].texto;
+      if (c === 'repeticoes' && tem.indexOf('repeticoes') < 0) c = 'series';
+      if (c === 'duracao' && tem.indexOf('duracao') < 0 && tem.indexOf('repeticoes') >= 0) c = 'repeticoes';
+      return c;
+    }
     linhas.forEach(function (linha) {
       var c = linha.split(sep).map(function (x) { return x.trim(); });
-      var n0 = norm(c[0]);
-      if (n0 === 'treino') {
+      var m = modalidadePorPalavra(c[0]);
+      if (m && (c.length > 1 || treinos === 0)) {          // 1ª palavra = categoria: abre um treino
         treinos++;
-        if (treinos === 1) { res.nome = c[1] || ''; res.descricao = c.slice(2).join(sep === ';' ? '; ' : ' ').trim(); }
+        if (treinos === 1) { mod = m; res.modalidade = m; cols = MODALIDADES[m].texto.slice(); res.nome = c[1] || ''; res.descricao = c.slice(2).join('; ').trim(); }
         return;
       }
-      if (treinos > 1) return;                       // só o primeiro treino do texto
-      if (apelidos[n0] === 'exercicio' && c.length > 1 && c.slice(1).some(function (x) { return apelidos[norm(x)]; })) {
-        cols = c.map(function (x) { return apelidos[norm(x)] || ''; });   // cabeçalho define a ordem das colunas
+      if (treinos > 1) return;                            // só o primeiro treino do texto
+      var n0 = campoDe(c[0]);
+      if (n0 === 'exercicio' && c.length > 1 && c.slice(1).some(function (x) { return campoDe(x); })) {
+        cols = c.map(function (x) { return campoDe(x) || ''; });   // cabeçalho define a ordem das colunas
         return;
       }
       var o = {};
-      if (c.length === 1) {                           // linha sem separador: "Supino reto 4x10 20kg 60s"
+      if (c.length === 1) {                               // linha sem separador: "Supino reto 4x10 20kg 60s"
         o = interpretarLinhaLivre(c[0]);
+        if (MODALIDADES[mod].texto.indexOf('repeticoes') < 0 && o.repeticoes) { o.distancia = o.repeticoes; delete o.repeticoes; }
       } else {
         c.forEach(function (v, i) { if (cols[i] && v) o[cols[i]] = v; });
       }
       if (!o.exercicio) return;
       o.exercicio = o.exercicio.replace(/^[\s\-–•*]+|^\d+[.)]\s+/g, '').trim();
-      var m = /^(\d+)\s*[xX×]\s*(.+)$/.exec(o.series || '');                 // "4x10" na coluna de séries
-      if (m && !o.repeticoes) { o.series = m[1]; o.repeticoes = m[2]; }
-      m = /^(\d+(?:[.,]\d+)?)\s*(s|seg|segundos?|min|minutos?)$/i.exec(o.repeticoes || '');   // "40s" = por tempo
-      if (m) { o.tipo = 'tempo'; o.repeticoes = m[1] + (/^min/i.test(m[2]) ? 'min' : 's'); }
+      var mm = /^(\d+)\s*[xX×]\s*(.+)$/.exec(o.series || '');                 // "4x10" na coluna de séries
+      if (mm && !o.repeticoes && MODALIDADES[mod].texto.indexOf('repeticoes') >= 0) { o.series = mm[1]; o.repeticoes = mm[2]; }
+      if (MODALIDADES[mod].extras.indexOf('tipo') >= 0) {
+        mm = /^(\d+(?:[.,]\d+)?)\s*(s|seg|segundos?|min|minutos?)$/i.exec(o.repeticoes || '');   // "40s" = por tempo
+        if (mm) { o.tipo = 'tempo'; o.repeticoes = mm[1] + (/^min/i.test(mm[2]) ? 'min' : 's'); }
+      }
       if (o.junto !== undefined) o.junto = /^(s|sim|x|1|true|verdadeiro|biset|bi-set|junto)$/i.test(String(o.junto).trim()) ? 'true' : '';
       if (o.series) o.series = String(o.series).replace(/\D/g, '') || o.series;
       res.exercicios.push(o);
@@ -640,7 +667,7 @@
   // "Supino reto 4x10 20kg 60s" -> {exercicio, series, repeticoes, carga, descanso}
   function interpretarLinhaLivre(l) {
     var o = {}, t = ' ' + l.trim() + ' ', m;
-    if ((m = t.match(/(\d+)\s*[xX×]\s*(\d+(?:\s*[-–]\s*\d+)?)/))) { o.series = m[1]; o.repeticoes = m[2].replace(/\s/g, ''); t = t.replace(m[0], ' '); }
+    if ((m = t.match(/(\d+)\s*[xX×]\s*(\d+(?:\s*[-–]\s*\d+)?\s*(?:km|m)?)/i))) { o.series = m[1]; o.repeticoes = m[2].replace(/\s/g, ''); t = t.replace(m[0], ' '); }
     if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*kg/i))) { o.carga = m[1].replace(',', '.') + ' kg'; t = t.replace(m[0], ' '); }
     if ((m = t.match(/(\d+)\s*(seg|s|min)\b/i))) { o.descanso = m[1] + (m[2].toLowerCase() === 'min' ? ' min' : 's'); t = t.replace(m[0], ' '); }
     o.exercicio = t.replace(/[\s,;:\-–]+$/, '').replace(/\s+/g, ' ').trim();
@@ -648,8 +675,25 @@
   }
   window.interpretarTreinoTexto = interpretarTreinoTexto;
 
+  // Resumo de um item do treino conforme a modalidade (ex.: "4x10 · 20 kg" ou "8× · 400 m · 4:30/km")
+  function resumoEx(e, id) {
+    var M = MODALIDADES[id] || MODALIDADES.musculacao, p = [];
+    var combinado = M.campos.some(function (c) { return c[0] === 'series'; }) && M.campos.some(function (c) { return c[0] === 'repeticoes'; });
+    M.campos.forEach(function (c) {
+      var k = c[0], v = e[k];
+      if (!v) return;
+      if (k === 'series') p.push(combinado ? v + (e.repeticoes ? 'x' + e.repeticoes : '') : v + '×');
+      else if (k === 'repeticoes' && combinado && e.series) return;
+      else p.push(v);
+    });
+    return p.join(' · ');
+  }
+  window.resumoEx = resumoEx;
+
   function montarEditor(el, cfg) {
     var treino = cfg.treino, bib = cfg.bib, alterado = false, modelo = !cfg.aluno;
+    var modId = MODALIDADES[treino.modalidade] ? treino.modalidade : 'musculacao';
+    function MOD() { return MODALIDADES[modId]; }
     if (cfg.novo && cfg.aluno) {
       // sugere começar de um treino pronto
       API.listarModelos().then(function (ms) {
@@ -664,6 +708,7 @@
           function aplicar() {
             if (!$('#tNome', el).value.trim()) $('#tNome', el).value = m.nome;
             if (!$('#tDesc', el).value.trim()) $('#tDesc', el).value = m.descricao || '';
+            if (MODALIDADES[m.modalidade]) definirModalidade(m.modalidade);
             pintarExercicios(m.exercicios.length ? JSON.parse(JSON.stringify(m.exercicios)) : [{}]);
             alterado = true;
           }
@@ -682,28 +727,36 @@
 
       function linhaEx(e, i) {
         e = e || {};
+        var M = MOD(), ex = M.extras;
         var tipo = e.tipo || (/\d\s*(s|seg|segs|segundos|min)\b/i.test(String(e.repeticoes || '')) ? 'tempo' : 'reps');
+        var junto = e.junto === true || e.junto === 'true';
         return '<div class="editor-ex" data-ex>' +
           '<div class="linha cab-ex"><span class="ex-num">' + (i + 1) + '</span>' +
-            '<div class="ac-wrap"><input data-c="exercicio" autocomplete="off" placeholder="Nome do exercício (busca na biblioteca)" value="' + esc(e.exercicio) + '" maxlength="200"><div class="ac-lista" hidden></div></div>' +
+            '<div class="ac-wrap"><input data-c="exercicio" autocomplete="off" placeholder="' + esc(M.ph) + '" value="' + esc(e.exercicio) + '" maxlength="200"><div class="ac-lista" hidden></div></div>' +
             '<div class="acoes-ex"><button type="button" class="btn btn-peq btn-fantasma" data-m="-1" title="Subir">' + ic('cima', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-fantasma" data-m="1" title="Descer">' + ic('baixo', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-fantasma" data-dup title="Duplicar">' + ic('copiar', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-perigo" data-del title="Remover">' + ic('lixo', 'p') + '</button></div></div>' +
-          '<div class="campos">' +
-            ['series', 'repeticoes', 'carga', 'descanso'].map(function (c) {
-              var ph = { series: '4', repeticoes: '10-12 ou 40s', carga: '20 kg', descanso: '60s' }[c];
-              return '<div><label>' + ROTULOS[c] + '</label><input data-c="' + c + '" value="' + esc(e[c]) + '" placeholder="' + ph + '" maxlength="60"></div>';
-            }).join('') + '</div>' +
-          '<details class="ex-mais"' + (e.junto === true || e.junto === 'true' || e.metodo || e.video_url || e.observacao ? ' open' : '') + '><summary>Mais opções</summary><div class="campos">' +
-            '<div><label>Medida</label><select data-c="tipo"><option value="reps"' + (tipo === 'reps' ? ' selected' : '') + '>Repetições</option>' +
-              '<option value="tempo"' + (tipo === 'tempo' ? ' selected' : '') + '>Tempo</option></select></div>' +
-            '<div style="align-self:end"><label class="check"><input type="checkbox" data-c="junto"' + (e.junto === true || e.junto === 'true' ? ' checked' : '') + '> Bi-set com o próximo</label></div>' +
-            '<div class="inteiro"><label>Método / técnica</label><input data-c="metodo" value="' + esc(e.metodo) + '" placeholder="Drop-set, rest-pause..." maxlength="200"></div>' +
+          '<div class="campos">' + M.campos.map(function (c) {
+            return '<div><label>' + c[1] + '</label><input data-c="' + c[0] + '" value="' + esc(e[c[0]]) + '" placeholder="' + esc(c[2]) + '" maxlength="60"></div>';
+          }).join('') + '</div>' +
+          '<details class="ex-mais"' + (junto || e.metodo || e.video_url || e.observacao ? ' open' : '') + '><summary>Mais opções</summary><div class="campos">' +
+            (ex.indexOf('tipo') >= 0 ? '<div><label>Medida</label><select data-c="tipo"><option value="reps"' + (tipo === 'reps' ? ' selected' : '') + '>Repetições</option>' +
+              '<option value="tempo"' + (tipo === 'tempo' ? ' selected' : '') + '>Tempo</option></select></div>' : '') +
+            (ex.indexOf('junto') >= 0 ? '<div style="align-self:end"><label class="check"><input type="checkbox" data-c="junto"' + (junto ? ' checked' : '') + '> Bi-set com o próximo</label></div>' : '') +
+            (ex.indexOf('metodo') >= 0 ? '<div class="inteiro"><label>Método / técnica</label><input data-c="metodo" value="' + esc(e.metodo) + '" placeholder="Drop-set, rest-pause..." maxlength="200"></div>' : '') +
             '<div class="inteiro"><label>Vídeo (link)</label><input data-c="video_url" type="url" value="' + esc(e.video_url) + '" placeholder="https://youtube.com/..." maxlength="500"></div>' +
             '<div class="inteiro"><label>Observação</label><input data-c="observacao" value="' + esc(e.observacao) + '" placeholder="Dicas de execução, cadência..." maxlength="500"></div>' +
           '</div></details>' +
           '</div>';
+      }
+      // troca o tipo de treino (musculação, corrida...): o formulário muda de acordo
+      function definirModalidade(id) {
+        if (!MODALIDADES[id]) return;
+        modId = id;
+        $$('#modChips [data-mod]', el).forEach(function (b) { b.classList.toggle('ativa', b.dataset.mod === id); });
+        var g = $('#btnGrupos', el); if (g) g.hidden = !MOD().biblioteca;
+        var r = $('#rotItens', el); if (r) r.textContent = MOD().itens.charAt(0).toUpperCase() + MOD().itens.slice(1);
       }
       function lerExercicios() {
         return $$('[data-ex]', el).map(function (box) {
@@ -724,6 +777,9 @@
         '<h1>' + cfg.titulo + '</h1><p class="sub mb">' + cfg.sub + '</p>' +
         '<div id="usarModelo"></div>' +
         '<div class="card"><div class="campos resp">' +
+          '<div class="inteiro"><label>Tipo de treino</label><div class="cat-chips" id="modChips">' + ORDEM_MOD.map(function (k) {
+            return '<button type="button" data-mod="' + k + '" class="' + (k === modId ? 'ativa' : '') + '">' + esc(MODALIDADES[k].curto || MODALIDADES[k].nome) + '</button>';
+          }).join('') + '</div></div>' +
           '<div class="inteiro"><label>Nome do treino *</label><input id="tNome" maxlength="120" value="' + esc(treino.nome) + '" placeholder="A - Peito e Tríceps"></div>' +
           '<div class="inteiro"><label>Orientações gerais</label><textarea id="tDesc" maxlength="2000" placeholder="Aquecimento, intervalo, cardio no final...">' + esc(treino.descricao) + '</textarea></div>' +
           (modelo ? '<div class="inteiro"><label>Categoria</label><input id="tCat" list="catLista" maxlength="60" value="' + esc(treino.categoria) + '" placeholder="Iniciante, Divisão ABC, Emagrecimento...">' +
@@ -736,15 +792,27 @@
             '<p class="sub peq" style="margin:4px 0 0">Os alunos poderão escolher e fazer este treino quando quiserem. ' +
             'Treino seu: só os seus alunos veem. Treino da academia (administrador): todos veem.</p></div>' : '') +
         '</div></div>' +
-        '<div class="linha entre mb"><h2 style="margin:0">Exercícios (<span id="qtdEx">0</span>)</h2>' +
-          '<button type="button" class="btn btn-peq" id="btnTexto">' + ic('editar', 'p') + 'Colar texto</button></div>' +
+        '<div class="linha entre mb"><h2 style="margin:0"><span id="rotItens">Exercícios</span> (<span id="qtdEx">0</span>)</h2>' +
+          '<div class="btns"><button type="button" class="btn btn-peq" id="btnGrupos"' + (MOD().biblioteca ? '' : ' hidden') + '>' + ic('livro', 'p') + 'Por grupo</button>' +
+          '<button type="button" class="btn btn-peq" id="btnTexto">' + ic('editar', 'p') + 'Colar texto</button></div></div>' +
         '<div id="exs"></div>' +
-        '<button type="button" class="btn btn-bloco" id="btnAddEx">' + ic('mais', 'p') + 'Adicionar exercício</button>' +
+        '<button type="button" class="btn btn-bloco" id="btnAddEx">' + ic('mais', 'p') + 'Adicionar item</button>' +
         '<div class="btns mt" style="position:sticky;bottom:calc(var(--nav-h) + 10px);background:var(--bg);padding:10px 0;z-index:5">' +
           '<button class="btn btn-primario btn-grande cresce" id="btnSalvar">' + ic('check', 'p') + (modelo ? 'Salvar treino pronto' : 'Salvar treino') + '</button>' +
           '<a class="btn btn-grande" href="' + cfg.voltar + '">Cancelar</a></div></div>';
 
       pintarExercicios(treino.exercicios.length ? treino.exercicios : [{}]);
+      definirModalidade(modId);
+      $('#modChips', el).onclick = function (ev) {
+        var b = ev.target.closest('[data-mod]');
+        if (!b || b.dataset.mod === modId) return;
+        var lista = lerExercicios(), preenchido = lista.some(function (x) { return x.exercicio; });
+        function trocar() { alterado = true; definirModalidade(b.dataset.mod); pintarExercicios(lista.length ? lista : [{}]); }
+        if (preenchido) {
+          U.confirmar('Mudar o tipo de treino', 'Os campos mudam para ' + esc(MODALIDADES[b.dataset.mod].nome) + '. Os nomes dos itens ficam, mas campos que não existem no novo tipo são descartados.', 'Mudar', false)
+            .then(function (ok) { if (ok) trocar(); });
+        } else trocar();
+      };
 
       var exs = $('#exs', el);
       el.addEventListener('input', function () { alterado = true; });
@@ -752,6 +820,7 @@
       // Busca na biblioteca enquanto digita (ou ao tocar no campo, mostra os primeiros).
       function mostrarSugestoes(inp) {
         var box = inp.parentNode.querySelector('.ac-lista');
+        if (!MOD().biblioteca) { box.hidden = true; return; }
         var t = semAcento(inp.value.trim());
         var achados = bib.filter(function (b) {
           return !t || semAcento(b.nome).indexOf(t) >= 0 || semAcento(b.grupo).indexOf(t) >= 0;
@@ -835,19 +904,62 @@
         alterado = true;
         pintarExercicios(lista);
       });
+      $('#btnGrupos', el).onclick = function () {
+        var grupos = bib.map(function (b) { return b.grupo || ''; }).filter(function (g, i, a) { return a.indexOf(g) === i; }).sort(function (a, b) { return (a || 'zzz').localeCompare(b || 'zzz'); });
+        if (!bib.length) return U.toast('A biblioteca de exercícios está vazia. Cadastre exercícios na aba Biblioteca.', 'erro');
+        var atual = null, marcados = {}, busca = '';
+        function nomeGrupo(g) { return g || 'Sem grupo'; }
+        U.modal({
+          titulo: 'Exercícios por grupo muscular', largo: true,
+          html: '<div class="cat-chips" id="gpChips"></div><div class="busca mt">' + ic('busca') + '<input id="gpBusca" type="search" placeholder="Buscar dentro do grupo"></div><div id="gpLista" class="mt"></div>',
+          aoAbrir: function (f) {
+            function pintarGp() {
+              f.querySelector('#gpChips').innerHTML = [null].concat(grupos).map(function (g) {
+                var n = g === null ? bib.length : bib.filter(function (b) { return (b.grupo || '') === g; }).length;
+                return '<button type="button" data-g="' + (g === null ? '*' : esc(g)) + '" class="' + (g === atual || (g === null && atual === null) ? 'ativa' : '') + '">' + (g === null ? 'Todos' : esc(nomeGrupo(g))) + ' (' + n + ')</button>';
+              }).join('');
+              var t = semAcento(busca);
+              var lista = bib.filter(function (b) { return (atual === null || (b.grupo || '') === atual) && (!t || semAcento(b.nome).indexOf(t) >= 0); });
+              f.querySelector('#gpLista').innerHTML = lista.length ? lista.map(function (b) {
+                return '<label class="check-linha"><input type="checkbox" data-n="' + esc(b.nome) + '"' + (marcados[b.nome] ? ' checked' : '') + '><span>' + esc(b.nome) +
+                  (atual === null && b.grupo ? ' <span class="sub peq">' + esc(b.grupo) + '</span>' : '') + '</span></label>';
+              }).join('') : '<p class="sub">Nenhum exercício aqui.</p>';
+            }
+            f.addEventListener('click', function (ev) {
+              var g = ev.target.closest('[data-g]');
+              if (g) { atual = g.dataset.g === '*' ? null : g.dataset.g; pintarGp(); }
+            });
+            f.addEventListener('change', function (ev) { if (ev.target.dataset.n) marcados[ev.target.dataset.n] = ev.target.checked; });
+            f.querySelector('#gpBusca').oninput = function () { busca = this.value; pintarGp(); };
+            pintarGp();
+          },
+          botoes: [{ texto: 'Cancelar', valor: null }, { texto: 'Adicionar ao treino', classe: 'btn-primario', acao: function () {
+            var nomes = Object.keys(marcados).filter(function (n) { return marcados[n]; });
+            if (!nomes.length) { U.toast('Marque pelo menos um exercício.', 'erro'); return false; }
+            var lista = lerExercicios().filter(function (x) { return x.exercicio; });
+            var ult = lista[lista.length - 1] || {};
+            nomes.forEach(function (n) { lista.push({ exercicio: n, series: ult.series || '', repeticoes: ult.repeticoes || '', descanso: ult.descanso || '' }); });
+            alterado = true;
+            pintarExercicios(lista);
+            U.toast(nomes.length + ' exercício(s) adicionado(s).', 'ok');
+          } }]
+        });
+      };
       $('#btnTexto', el).onclick = function () {
         U.modal({
           titulo: 'Colar treino em texto',
-          html: '<form><p class="sub peq">Cole o texto padrão (colunas separadas por <b>;</b>). O treino é preenchido sozinho; depois é só conferir.</p>' +
+          html: '<form><p class="sub peq">Cole o texto padrão. A <b>primeira palavra</b> é o tipo de treino (Musculação, Corrida, Natação...) e define as colunas. Separe por <b>;</b>.</p>' +
             '<textarea name="texto" rows="9" placeholder="' + esc(EXEMPLO_TEXTO) + '" style="font-family:ui-monospace,Menlo,monospace;font-size:.82rem"></textarea>' +
             '<label class="check-linha mt"><input type="checkbox" name="substituir" checked><span>Apagar os exercícios que já estão na tela</span></label>' +
             '<button type="button" class="btn btn-peq btn-fantasma mt" id="btnCopiarIA">' + ic('copiar', 'p') + 'Copiar instruções para a IA</button></form>',
           botoes: [{ texto: 'Cancelar' }, { texto: 'Preencher treino', classe: 'btn-primario', acao: function (f) {
             var v = U.valoresForm(f);
-            var r = interpretarTreinoTexto(v.texto || '');
+            var r = interpretarTreinoTexto(v.texto || '', modId);
             if (!r.exercicios.length) { U.toast('Não encontrei nenhum exercício no texto.', 'erro'); return false; }
             var atuais = lerExercicios().filter(function (x) { return x.exercicio; });
-            var lista = v.substituir ? r.exercicios : atuais.concat(r.exercicios);
+            var trocouMod = r.modalidade && r.modalidade !== modId;
+            if (trocouMod) definirModalidade(r.modalidade);
+            var lista = (v.substituir || trocouMod) ? r.exercicios : atuais.concat(r.exercicios);
             if (r.nome && !$('#tNome', el).value.trim()) $('#tNome', el).value = r.nome;
             if (r.descricao && !$('#tDesc', el).value.trim()) $('#tDesc', el).value = r.descricao;
             alterado = true;
@@ -858,7 +970,7 @@
         setTimeout(function () {
           var b = document.getElementById('btnCopiarIA');
           if (b) b.onclick = function () {
-            (navigator.clipboard ? navigator.clipboard.writeText(INSTRUCOES_IA) : Promise.reject()).then(function () { U.toast('Instruções copiadas. Cole na sua IA.', 'ok'); })
+            (navigator.clipboard ? navigator.clipboard.writeText(instrucoesIA()) : Promise.reject()).then(function () { U.toast('Instruções copiadas. Cole na sua IA.', 'ok'); })
               .catch(function () { U.toast('Não consegui copiar automaticamente.', 'erro'); });
           };
         }, 50);
@@ -875,7 +987,7 @@
         var btn = this;
         var dados = {
           nome: $('#tNome', el).value.trim(), descricao: $('#tDesc', el).value.trim(),
-          exercicios: lerExercicios().filter(function (x) { return x.exercicio; })
+          exercicios: lerExercicios().filter(function (x) { return x.exercicio; }), modalidade: modId
         };
         if (modelo) { dados.categoria = $('#tCat', el).value.trim(); dados.publico = $('#tPublico', el).checked; }
         else { dados.ativo = $('#tAtivo', el).checked; dados.aba = $('#tAba', el).value.trim(); }
@@ -1346,7 +1458,7 @@
             var v = U.valoresForm(f);
             if (!v.nome) throw new Error('Informe o nome.');
             if (ms.some(function (m) { return m.nome.toLowerCase() === v.nome.toLowerCase(); })) throw new Error('Já existe um treino pronto com esse nome.');
-            return API.salvarModelo({ nome: v.nome, categoria: v.categoria, descricao: t.descricao, exercicios: t.exercicios })
+            return API.salvarModelo({ nome: v.nome, categoria: v.categoria, descricao: t.descricao, exercicios: t.exercicios, modalidade: t.modalidade })
               .then(function () { U.toast('Salvo em Treinos prontos.', 'ok'); });
           }
         }]
@@ -1381,18 +1493,11 @@
         $('#listaMod', el).innerHTML = Object.keys(grupos).sort().map(function (g) {
           return '<h3 class="mt">' + esc(g) + ' <span class="sub peq">(' + grupos[g].length + ')</span></h3>' + grupos[g].map(function (m) {
             var meu = podeEditarModelo(m);
-            return '<div class="card"><div class="linha entre"><h3 style="margin:0">' + esc(m.nome) +
+            return '<div class="linha-mod" data-ver="' + m.id + '"><div class="cresce"><div class="trunc"><b>' + esc(m.nome) + '</b>' +
               (m.dono_id === eu ? '' : '<span class="badge">' + (m.dono_id && nomeDe(equipe, m.dono_id) && !ehPerfilAdm(m.dono_id) ? 'De ' + esc(nomeDe(equipe, m.dono_id)) : 'Academia') + '</span>') +
-              (m.publico ? '<span class="badge badge-ok">Na biblioteca dos alunos</span>' : '') +
-              '</h3><span class="sub peq">' + m.exercicios.length + ' exercício(s)</span></div>' +
-              (m.descricao ? '<p class="sub">' + esc(m.descricao) + '</p>' : '') +
-              '<p class="sub peq" style="margin:6px 0 10px">' + esc(m.exercicios.map(function (e) { return e.exercicio; }).join(' · ')) + '</p>' +
-              '<div class="btns"><button class="btn btn-peq btn-primario" data-aplicar="' + m.id + '">' + ic('alunos', 'p') + 'Aplicar em alunos</button>' +
-              '<a class="btn btn-peq" href="#/modelos/' + m.id + '">' + ic(meu ? 'editar' : 'livro', 'p') + (meu ? 'Editar' : 'Ver') + '</a>' +
-              '<button class="btn btn-peq" data-dup="' + m.id + '">' + ic('copiar', 'p') + 'Duplicar</button>' +
-              (meu ? '<button class="btn btn-peq" data-pub="' + m.id + '">' + (m.publico ? 'Ocultar dos alunos' : 'Publicar p/ alunos') + '</button>' : '') +
-              (meu ? '<button class="btn btn-peq btn-perigo" data-del="' + m.id + '">' + ic('lixo', 'p') + '</button>' : '') +
-              '</div></div>';
+              (m.publico ? '<span class="badge badge-ok">Alunos</span>' : '') + '</div>' +
+              '<div class="sub peq">' + esc((MODALIDADES[m.modalidade] || MODALIDADES.musculacao).curto || (MODALIDADES[m.modalidade] || MODALIDADES.musculacao).nome) + ' · ' + m.exercicios.length + ' item(ns)</div></div>' +
+              '<button class="btn btn-peq btn-fantasma" data-mais="' + m.id + '" aria-label="Ações">' + ic('baixo', 'p') + '</button></div>';
           }).join('');
         }).join('') || U.vazio('haltere', ms.length ? 'Nenhum treino pronto com esses filtros.' : 'Nenhum treino pronto ainda. Crie o primeiro!');
       }
@@ -1401,27 +1506,55 @@
       $('#buscaMod', el).oninput = function (e) { filtro.texto = e.target.value; pintar(); };
       $('#catMod', el).onchange = function (e) { filtro.cat = e.target.value; pintar(); };
       if ($('#donoMod', el)) $('#donoMod', el).onchange = function (e) { filtro.dono = e.target.value; pintar(); };
-      $('#listaMod', el).onclick = function (e) {
-        var b = e.target.closest('button');
-        if (!b) return;
-        if (b.dataset.aplicar) aplicarEmAlunos([porId[b.dataset.aplicar]]).catch(U.erro);
-        if (b.dataset.dup) {
-          var c = JSON.parse(JSON.stringify(porId[b.dataset.dup])); delete c.id; c.publico = false;
-          var nomes = ms.map(function (m) { return m.nome.toLowerCase(); });
+      function acaoModelo(ac, m) {
+        if (ac === 'aplicar') return aplicarEmAlunos([m]).catch(U.erro);
+        if (ac === 'abrir') return App.ir('/modelos/' + m.id);
+        if (ac === 'dup') {
+          var c = JSON.parse(JSON.stringify(m)); delete c.id; c.publico = false;
+          var nomes = ms.map(function (x) { return x.nome.toLowerCase(); });
           while (nomes.indexOf(c.nome.toLowerCase()) >= 0) c.nome += ' (cópia)';
-          API.salvarModelo(c).then(function (id) { U.toast('Duplicado. Agora é seu: ajuste à vontade.', 'ok'); App.ir('/modelos/' + id); }).catch(U.erro);
+          return API.salvarModelo(c).then(function (id) { U.toast('Duplicado. Agora é seu: ajuste à vontade.', 'ok'); App.ir('/modelos/' + id); }).catch(U.erro);
         }
-        if (b.dataset.pub) {
-          var mp = JSON.parse(JSON.stringify(porId[b.dataset.pub])); mp.publico = !mp.publico;
-          API.salvarModelo(mp).then(function () {
+        if (ac === 'pub') {
+          var mp = JSON.parse(JSON.stringify(m)); mp.publico = !mp.publico;
+          return API.salvarModelo(mp).then(function () {
             U.toast(mp.publico ? 'Publicado: seus alunos já podem escolher este treino.' : 'Removido da biblioteca dos alunos.', 'ok'); App.navegar();
           }).catch(U.erro);
         }
-        if (b.dataset.del) {
-          var m = porId[b.dataset.del];
-          U.confirmar('Excluir treino pronto', 'Excluir <b>' + esc(m.nome) + '</b>? Os alunos que já receberam continuam com o treino deles.', 'Excluir', true)
+        if (ac === 'del') {
+          return U.confirmar('Excluir treino pronto', 'Excluir <b>' + esc(m.nome) + '</b>? Os alunos que já receberam continuam com o treino deles.', 'Excluir', true)
             .then(function (ok) { if (ok) return API.excluirModelo(m.id).then(function () { App.navegar(); }); }).catch(U.erro);
         }
+      }
+      function menuModelo(m) {
+        var meu = podeEditarModelo(m);
+        var itens = [{ texto: 'Aplicar em alunos', icone: 'alunos', valor: 'aplicar' }, { texto: meu ? 'Editar' : 'Ver', icone: meu ? 'editar' : 'livro', valor: 'abrir' },
+          { texto: 'Duplicar', icone: 'copiar', valor: 'dup' }];
+        if (meu) itens.push({ texto: m.publico ? 'Ocultar dos alunos' : 'Publicar para os alunos', valor: 'pub' });
+        if (meu) itens.push({ texto: 'Excluir', icone: 'lixo', perigo: true, valor: 'del' });
+        return U.menu(m.nome, itens).then(function (ac) { if (ac) acaoModelo(ac, m); });
+      }
+      function detalhesModelo(m) {
+        var meu = podeEditarModelo(m);
+        U.modal({
+          titulo: m.nome, largo: true,
+          html: '<div class="sub peq mb">' + esc(m.categoria || 'Sem categoria') + (m.publico ? ' · na biblioteca dos alunos' : '') + '</div>' +
+            (m.descricao ? '<p>' + esc(m.descricao) + '</p>' : '') +
+            '<ol style="padding-left:22px;margin:0">' + m.exercicios.map(function (e) {
+              var det = resumoEx(e, m.modalidade);
+              return '<li>' + esc(e.exercicio) + (det ? ' <span class="sub">' + esc(det) + '</span>' : '') + '</li>';
+            }).join('') + '</ol>',
+          botoes: [{ texto: 'Fechar', valor: null }, { texto: 'Mais', valor: 'mais' }, { texto: ic('alunos', 'p') + 'Aplicar em alunos', classe: 'btn-primario', valor: 'aplicar' }]
+        }).then(function (r) {
+          if (r === 'aplicar') acaoModelo('aplicar', m);
+          else if (r === 'mais') menuModelo(m);
+        });
+      }
+      $('#listaMod', el).onclick = function (e) {
+        var b = e.target.closest('[data-mais]');
+        if (b) return menuModelo(porId[b.dataset.mais]);
+        var l = e.target.closest('[data-ver]');
+        if (l) detalhesModelo(porId[l.dataset.ver]);
       };
       pintar();
     });
@@ -1438,7 +1571,7 @@
           '<h1>' + esc(m.nome) + '</h1><p class="sub">' + esc(m.categoria) + ' · treino da academia (só o administrador altera). Use "Duplicar" para ter uma versão sua.</p>' +
           (m.descricao ? '<p>' + esc(m.descricao) + '</p>' : '') +
           '<div class="card"><ol style="padding-left:22px;margin:0">' + m.exercicios.map(function (e) {
-            return '<li>' + esc(e.exercicio) + ' <span class="sub">' + esc([e.series && e.repeticoes ? e.series + 'x' + e.repeticoes : e.series || e.repeticoes, e.carga, e.descanso].filter(Boolean).join(' · ')) + '</span></li>';
+            return '<li>' + esc(e.exercicio) + ' <span class="sub">' + esc(resumoEx(e, m.modalidade)) + '</span></li>';
           }).join('') + '</ol></div>' +
           '<button class="btn btn-primario mt" id="btnAplicar">' + ic('alunos', 'p') + 'Aplicar em alunos</button></div>';
         $('#btnAplicar', el).onclick = function () { aplicarEmAlunos([m]).catch(U.erro); };
