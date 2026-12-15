@@ -132,8 +132,7 @@
           var cats = prontos.map(function (m) { return m.categoria || 'Outros'; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).sort();
           if (catBiblioteca && cats.indexOf(catBiblioteca) < 0) catBiblioteca = '';
           var lista = prontos.filter(function (m) { return !catBiblioteca || (m.categoria || 'Outros') === catBiblioteca; });
-          return '<p class="sub mb">Treinos prontos para fazer quando quiser, além do seu plano: corrida, funcional, alongamento…</p>' +
-            (cats.length > 1 ? '<div class="cat-chips">' + [''].concat(cats).map(function (c) {
+          return (cats.length > 1 ? '<div class="cat-chips">' + [''].concat(cats).map(function (c) {
               return '<button type="button" class="' + (c === catBiblioteca ? 'ativa' : '') + '" data-cat="' + esc(c) + '">' + esc(c || 'Todos') + '</button>';
             }).join('') + '</div>' : '') +
             '<div class="lista">' + lista.map(function (m) {
@@ -556,7 +555,7 @@
         cal += '<div class="dia ' + (dias[k] ? 'treinou ' : '') + (d === hoje.getDate() ? 'hoje' : '') + '"><b>' + d + '</b></div>';
       }
 
-      el.innerHTML = '<div class="pagina"><h1>Histórico</h1><p class="sub mb">Seus treinos registrados.</p>' +
+      el.innerHTML = '<div class="pagina"><h1>Histórico</h1>' +
         '<div class="grade grade-4 mb">' +
           '<div class="stat"><div class="valor">' + concl.filter(function (s) { return new Date(s.iniciado_em) >= trinta; }).length + '</div><div class="rotulo">Últimos 30 dias</div></div>' +
           '<div class="stat"><div class="valor">' + concl.length + '</div><div class="rotulo">Total</div></div>' +
@@ -588,7 +587,7 @@
       var nome = (prof && prof.nome) || CFG.NOME_PROFESSOR || 'Professor';
       var w = U.whatsLink((prof && prof.telefone) || CFG.WHATSAPP_PROFESSOR);
       el.innerHTML = '<div class="pagina"><div class="linha entre nowrap mb"><div class="linha nowrap">' + U.avatar(nome) +
-        '<div><h2 style="margin:0">' + esc(nome) + '</h2><div class="sub peq">Seu professor · tire suas dúvidas por aqui</div></div></div>' +
+        '<div><h2 style="margin:0">' + esc(nome) + '</h2></div></div>' +
         (w ? '<a class="btn btn-peq" href="' + esc(w) + '" target="_blank" rel="noopener">' + ic('whats', 'p') + 'WhatsApp</a>' : '') + '</div><div id="chatBox"></div></div>';
       return U.montarChat($('#chatBox', el), p.id, nome.split(' ')[0]);
     });
@@ -599,7 +598,7 @@
    * ================================================================ */
   App.rota('/avaliacoes', function (el) {
     var p = eu();
-    el.innerHTML = '<div class="pagina"><h1>Minha evolução</h1><p class="sub mb">Seus testes físicos: registre o recorde de cada teste e atualize sempre que melhorar.</p>' +
+    el.innerHTML = '<div class="pagina"><h1>Minha evolução' + U.info('Registre o recorde de cada teste físico e atualize sempre que melhorar.') + '</h1>' +
       window.Comunidade.abasEvolucao('/avaliacoes') + '<div id="testesBox"><div class="spinner"></div></div></div>';
     return window.Comunidade.montarTestes(el.querySelector('#testesBox'), p.id);
   }, AL);
@@ -614,9 +613,14 @@
       var admin = p.papel !== 'aluno';
       el.innerHTML = '<div class="pagina"><div class="linha nowrap mb">' + U.avatar(p.nome, 'g') +
         '<div><h1 style="margin:0">' + esc(p.nome) + '</h1><div class="sub">' + (p.papel === 'admin' ? 'Administrador · ' + esc(p.email || '') : (p.papel === 'professor' ? 'Professor · ' : '') + 'Usuário: ' + esc(p.usuario)) + '</div></div></div>' +
-        '<div class="card"><h3>Aparência</h3><p class="sub">Escolha o tema do aplicativo neste aparelho.</p>' +
+        '<div class="card"><h3>Aparência' + U.info('Vale só neste aparelho. Aumente o tamanho das letras se ficar difícil de ler.') + '</h3>' +
+          '<div class="sub peq" style="margin:8px 0 4px">Tema</div>' +
           '<div class="btns" id="temaBtns">' + [['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']].map(function (t) {
             return '<button type="button" class="btn ' + (window.Tema.pref() === t[0] ? 'btn-primario' : '') + '" data-tema="' + t[0] + '">' + t[1] + '</button>';
+          }).join('') + '</div>' +
+          '<div class="sub peq" style="margin:14px 0 4px">Tamanho das letras</div>' +
+          '<div class="btns" id="fonteBtns">' + [[1, 'Normal'], [1.15, 'Grande'], [1.3, 'Muito grande']].map(function (t) {
+            return '<button type="button" class="btn ' + (Math.abs(window.Tema.fonte() - t[0]) < 0.01 ? 'btn-primario' : '') + '" data-fonte="' + t[0] + '">' + t[1] + '</button>';
           }).join('') + '</div></div>' +
         '<form class="card" id="formPerfil"><h3>Meus dados</h3><div class="campos resp">' +
           '<div class="inteiro"><label>Nome</label><input name="nome" required maxlength="120" value="' + esc(p.nome) + '"></div>' +
@@ -633,6 +637,12 @@
         '<div class="btns"><button class="btn" id="btnNotif">' + ic('sino', 'p') + 'Ativar notificações</button>' +
         '<button class="btn" id="btnSenhaP">' + ic('chave', 'p') + 'Trocar senha</button>' +
         '<button class="btn btn-perigo" id="btnSairP">' + ic('sair', 'p') + 'Sair</button></div></div>';
+      $$('#fonteBtns [data-fonte]', el).forEach(function (b) {
+        b.onclick = function () {
+          window.Tema.definirFonte(parseFloat(b.dataset.fonte));
+          $$('#fonteBtns [data-fonte]', el).forEach(function (x) { x.classList.toggle('btn-primario', x === b); });
+        };
+      });
       $$('#temaBtns [data-tema]', el).forEach(function (b) {
         b.onclick = function () {
           window.Tema.definir(b.dataset.tema);

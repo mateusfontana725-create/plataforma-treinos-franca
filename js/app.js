@@ -165,6 +165,16 @@
       if (o.aoAbrir) o.aoAbrir(fundo);
     });
   }
+  // Ícone "i": o texto informativo fica escondido e abre num aviso ao tocar.
+  function info(texto) {
+    return '<button type="button" class="info-btn" data-info="' + esc(texto) + '" aria-label="Informação" title="Informação">i</button>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-info]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    modal({ titulo: 'Informação', html: '<p style="margin:0;white-space:pre-line">' + esc(b.getAttribute('data-info')) + '</p>', botoes: [{ texto: 'Entendi', classe: 'btn-primario' }] });
+  }, true);
   // Menu de ações (lista de botões). Resolve com o "valor" do item escolhido, ou null.
   // itens: [{ texto, icone, perigo, valor }]
   function menu(titulo, itens) {
@@ -638,12 +648,17 @@
       try { localStorage.setItem('tf_tema', t); } catch (e) { /* ignora */ }
       pintar();
     }
+    function fonte() { try { return parseFloat(localStorage.getItem('tf_fonte')) || 1; } catch (e) { return 1; } }
+    function definirFonte(f) {
+      try { localStorage.setItem('tf_fonte', String(f)); } catch (e) { /* ignora */ }
+      document.documentElement.style.setProperty('--fonte', f);
+    }
     function definirCor(hex) { corAtual = rgb(hex) ? hex : ''; pintar(); }
     if (window.matchMedia) {
       var mq = matchMedia('(prefers-color-scheme: light)');
       (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(function () { if (pref() === 'auto') pintar(); });
     }
-    return { pref: pref, definir: definir, definirCor: definirCor, pintar: pintar, cor: function () { return corAtual; } };
+    return { fonte: fonte, definirFonte: definirFonte, pref: pref, definir: definir, definirCor: definirCor, pintar: pintar, cor: function () { return corAtual; } };
   })();
   window.Tema = Tema;
 
@@ -683,7 +698,7 @@
     dataBR: dataBR, horaBR: horaBR, dataHoraBR: dataHoraBR, chaveDia: chaveDia, relativo: relativo,
     inicioDoDia: inicioDoDia, inicioDaSemana: inicioDaSemana, diasEntre: diasEntre,
     duracaoMin: duracaoMin, duracaoTxt: duracaoTxt, letraTreino: letraTreino, whatsLink: whatsLink, urlBase: urlBase, linkApp: linkApp, ehLinkPreview: ehLinkPreview,
-    toast: toast, erro: erro, modal: modal, menu: menu, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
+    toast: toast, erro: erro, modal: modal, menu: menu, info: info, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
     montarChat: montarChat, bip: bip, recontar: recontar
   };
   window.App = { ehEquipe: ehEquipe, iniciar: iniciar, recarregarConfig: recarregarConfig, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };

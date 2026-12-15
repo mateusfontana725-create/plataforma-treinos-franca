@@ -378,9 +378,9 @@
       excluirRegistroCarga: function (id) {
         return sb.rpc('excluir_registro_carga', { p_id: id }).then(ok);
       },
-      // Histórico: a equipe corrige esforço e comentário, ou exclui um treino feito (cargas e feed saem junto).
+      // Histórico: a equipe corrige o esforço, ou exclui um treino feito (cargas e feed saem junto).
       editarSessao: function (id, d) {
-        var campos = { esforco: d.esforco ? Number(d.esforco) : null, comentario: String(d.comentario || '').slice(0, 1000) };
+        var campos = { esforco: d.esforco ? Number(d.esforco) : null };   // o comentário é do aluno: a equipe não altera
         return sb.from('sessoes').update(campos).eq('id', id).then(ok);
       },
       excluirSessao: function (id) {
@@ -1242,7 +1242,6 @@
           var s = db.sessoes.filter(function (x) { return x.id === id; })[0];
           exigirGerencia(s && s.aluno_id);
           s.esforco = d.esforco ? Number(d.esforco) : null;
-          s.comentario = String(d.comentario || '').slice(0, 1000);
         }, true);
       },
       excluirSessao: function (id) {

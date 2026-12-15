@@ -99,8 +99,7 @@
           '<div class="stat destaque"><div class="valor">' + quebras + '</div><div class="rotulo">Recordes batidos</div></div></div>' +
         '<div class="busca mb">' + ic('busca') + '<input id="buscaCarga" type="search" placeholder="Buscar exercício"></div>' +
         '<div id="listaCargas">' + grupos.map(function (g) { return cargaCardHtml(g, opcoes.professor); }).join('') + '</div>' +
-        '<p class="sub peq">O recorde usa o primeiro número digitado na carga (ex.: "22,5 kg" vale 22,5). Textos sem número, como "peso corporal", não entram.' +
-        (opcoes.professor ? ' Ao corrigir ou excluir uma carga, os recordes do exercício são recalculados.' : '') + '</p>';
+        '<p class="sub peq">Recordes' + U.info('O recorde usa o primeiro número digitado na carga (ex.: "22,5 kg" vale 22,5). Textos sem número, como "peso corporal", não entram.' + (opcoes.professor ? ' Ao corrigir ou excluir uma carga, os recordes do exercício são recalculados.' : '')) + '</p>';
       if (opcoes.professor) {
         $$('[data-editreg]', el).forEach(function (b) { b.onclick = function () { editarCarga(porId[b.dataset.editreg], recarregar); }; });
         $$('[data-delreg]', el).forEach(function (b) { b.onclick = function () { excluirCarga(porId[b.dataset.delreg], recarregar); }; });
@@ -146,7 +145,7 @@
 
   App.rota('/cargas', function (el) {
     var p = API.perfil();
-    el.innerHTML = '<div class="pagina"><h1>Minha evolução</h1><p class="sub mb">Suas cargas e recordes, registrados sozinhos a cada treino.</p>' +
+    el.innerHTML = '<div class="pagina"><h1>Minha evolução</h1>' +
       abasEvolucao('/cargas') + '<div id="cargasBox"><div class="spinner"></div></div></div>';
     return montarCargas($('#cargasBox', el), p.id);
   }, 'aluno');
@@ -226,7 +225,7 @@
 
       function desenhar() {
         var g = grupos.filter(function (x) { return x.id === selTurma; })[0];
-        el.innerHTML = '<div class="pagina"><h1>Turma</h1><p class="sub mb">Veja quem treinou e comemore junto.</p>' +
+        el.innerHTML = '<div class="pagina"><h1>Turma</h1>' +
           (grupos.length > 1 ? '<div class="abas">' + [{ id: '', nome: 'Todas' }].concat(grupos).map(function (x) {
             return '<button type="button" class="aba ' + (x.id === selTurma ? 'ativa' : '') + '" data-g="' + x.id + '">' + esc(x.nome) + '</button>';
           }).join('') + '</div>' : '') +
@@ -276,8 +275,7 @@
 
   App.rota('/turmas', function (el) {
     return API.listarGrupos().then(function (grupos) {
-      el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Turmas</h1>' +
-        '<p class="sub">Monte grupos (ex.: Bombeiros) e acompanhe quem está treinando. Os integrantes também veem as atividades uns dos outros.</p></div>' +
+      el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Turmas' + U.info('Monte grupos (ex.: Bombeiros) e acompanhe quem está treinando. Os integrantes também veem as atividades uns dos outros.') + '</h1></div>' +
         '<button class="btn btn-primario" id="btnNovaTurma">' + ic('mais', 'p') + 'Nova turma</button></div><div id="listaTurmas">' +
         (grupos.length ? '<div class="spinner"></div>' : '<div class="card">' + U.vazio('alunos', 'Nenhuma turma ainda. Crie a primeira e adicione seus alunos.') + '</div>') + '</div></div>';
       $('#btnNovaTurma', el).onclick = function () {
@@ -286,6 +284,7 @@
       if (!grupos.length) return;
       return Promise.all(grupos.map(function (g) { return API.feedGrupo(g.id, 60).catch(function () { return []; }); })).then(function (feeds) {
         var hoje = U.chaveDia(new Date());
+        if (!$('#listaTurmas', el)) return;   // saiu da tela antes de carregar
         $('#listaTurmas', el).innerHTML = '<div class="lista">' + grupos.map(function (g, i) {
           var ids = {};
           feeds[i].forEach(function (a) { if (U.chaveDia(a.criado_em) === hoje) ids[a.aluno_id] = 1; });

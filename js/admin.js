@@ -138,7 +138,7 @@
                   '<div class="cresce"><div class="titulo trunc">' + esc(nomeAluno(s.aluno_id)) + '</div><div class="sub peq">' + esc(s.treino_nome) +
                   ' · começou ' + U.horaBR(s.iniciado_em) + ' (' + U.duracaoTxt(U.duracaoMin(s.iniciado_em)) + ')</div></div>' +
                   '<span class="badge badge-ok">' + contarFeitos(s) + ' feitos</span></a>';
-              }).join('') + '</div>' : '<p class="sub">Ninguém treinando neste momento. Você recebe um aviso assim que alguém começar.</p>') +
+              }).join('') + '</div>' : '<p class="sub">Ninguém treinando agora.</p>') +
             '</div>' +
 
             '<div class="grade grade-2-d">' +
@@ -733,7 +733,7 @@
               '<datalist id="abaLista">' + (cfg.abas || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
               '</div>') +
           (modelo ? '<div class="inteiro"><label class="check"><input type="checkbox" id="tPublico" ' + (treino.publico ? 'checked' : '') + '> Mostrar na biblioteca dos alunos</label>' +
-            '<p class="sub peq" style="margin:4px 0 0">Os alunos poderão escolher e fazer este treino quando quiserem (ex.: corrida, funcional, alongamento). ' +
+            '<p class="sub peq" style="margin:4px 0 0">Os alunos poderão escolher e fazer este treino quando quiserem. ' +
             'Treino seu: só os seus alunos veem. Treino da academia (administrador): todos veem.</p></div>' : '') +
         '</div></div>' +
         '<div class="linha entre mb"><h2 style="margin:0">Exercícios (<span id="qtdEx">0</span>)</h2>' +
@@ -942,8 +942,7 @@
       return U.modal({
         titulo: 'Treino de ' + U.dataBR(s.iniciado_em),
         html: '<form class="campos"><div class="inteiro"><label>' + esc(s.treino_nome) + ' — esforço (1 a 10)</label><input name="esforco" type="number" min="1" max="10" value="' + (s.esforco || '') + '"></div>' +
-          '<div class="inteiro"><label>Comentário</label><textarea name="comentario" maxlength="1000">' + esc(s.comentario) + '</textarea></div>' +
-          '<p class="sub peq">Excluir remove este treino do histórico, junto com as cargas e o item da turma que ele gerou.</p></form>',
+          (s.comentario ? '<div class="inteiro"><label>Comentário do aluno</label><div class="ex-obs" style="margin:0">' + esc(s.comentario) + '</div></div>' : '') + '</form>',
         botoes: [
           { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
             return U.confirmar('Excluir treino feito', 'Excluir este treino feito? As cargas e os recordes dele também saem.', 'Excluir', true).then(function (ok) {
@@ -1155,7 +1154,7 @@
           if (ma || mb) return ma ? -1 : 1;
           return a.nome.localeCompare(b.nome);
         });
-        el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Mensagens</h1><p class="sub">Converse com cada aluno dentro do app.</p></div>' +
+        el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Mensagens</h1></div>' +
           '<button class="btn" id="btnTodos">' + ic('chat', 'p') + 'Mensagem para todos</button></div>' +
           (alunos.length ? '<div class="lista">' + alunos.map(function (a) {
             var m = ultima[a.id];
@@ -1210,8 +1209,7 @@
       return API.listarBiblioteca().then(function (lista) {
         var grupos = {};
         lista.forEach(function (b) { (grupos[b.grupo || 'Outros'] = grupos[b.grupo || 'Outros'] || []).push(b); });
-        el.innerHTML = '<div class="pagina">' + abasBiblioteca('/biblioteca') + '<div class="cabecalho-pagina"><div><h1>Biblioteca de exercícios</h1>' +
-          '<p class="sub">Cadastre uma vez (com vídeo e dicas) e use em qualquer treino.</p></div>' +
+        el.innerHTML = '<div class="pagina">' + abasBiblioteca('/biblioteca') + '<div class="cabecalho-pagina"><div><h1>Biblioteca de exercícios' + U.info('Cadastre uma vez (com vídeo e dicas) e use em qualquer treino.') + '</h1></div>' +
           '<button class="btn btn-primario" id="btnNovoBib">' + ic('mais', 'p') + 'Novo exercício</button></div>' +
           '<div class="busca mb">' + ic('busca') + '<input id="buscaBib" type="search" placeholder="Buscar exercício" value="' + esc(busca) + '"></div>' +
           '<div id="gruposBib"></div></div>';
@@ -1363,8 +1361,7 @@
       function ehPerfilAdm(id) { return equipe.some(function (p) { return p.id === id && p.papel === 'admin'; }); }
       var cats = ms.map(function (m) { return m.categoria || 'Sem categoria'; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).sort();
       el.innerHTML = '<div class="pagina">' + abasBiblioteca('/modelos') +
-        '<div class="cabecalho-pagina"><div><h1>Treinos prontos</h1>' +
-        '<p class="sub">Monte uma vez e aplique em vários alunos. Cada aluno recebe uma cópia que você pode personalizar.</p></div>' +
+        '<div class="cabecalho-pagina"><div><h1>Treinos prontos' + U.info('Monte uma vez e aplique em vários alunos. Cada aluno recebe uma cópia que você pode personalizar.') + '</h1></div>' +
         '<a class="btn btn-primario" href="#/modelos/novo">' + ic('mais', 'p') + 'Novo treino pronto</a></div>' +
         '<div class="busca mb">' + ic('busca') + '<input id="buscaMod" type="search" placeholder="Buscar por nome ou exercício"></div>' +
         '<div class="btns mb"><select id="catMod" style="width:auto"><option value="">Todas as categorias</option>' +
@@ -1469,39 +1466,31 @@
     return Promise.all([API.obterConfig(), API.obterConfigPublica()]).then(function (r) {
       var c = r[0], pub = r[1];
       var permissao = window.Notification ? Notification.permission : 'indisponível';
-      el.innerHTML = '<div class="pagina"><h1>Configurações</h1><p class="sub mb">Avisos e informações do sistema.</p>' +
-        '<div class="card"><h3>Academia</h3><p class="sub">Aparece para todos: na tela de login, no topo do app e no chat do aluno.</p>' +
+      el.innerHTML = '<div class="pagina"><h1>Configurações</h1>' +
+        '<div class="card"><h3>Academia' + U.info('Aparece para todos: na tela de login, no topo do app e no chat do aluno.') + '</h3>' +
           '<form id="formAcademia" class="campos resp">' +
             '<div class="inteiro"><label>Nome da academia / marca</label><input name="nome_academia" maxlength="60" value="' + esc(pub.nome_academia || CFG.NOME_ACADEMIA || '') + '" placeholder="Treinos Franca"></div>' +
             '<div><label>Nome padrão do professor (aluno sem professor)</label><input name="nome_professor" maxlength="60" value="' + esc(pub.nome_professor || '') + '" placeholder="' + esc(API.perfil().nome) + '"></div>' +
             '<div><label>WhatsApp do professor</label><input name="whatsapp_professor" inputmode="tel" maxlength="30" value="' + esc(pub.whatsapp_professor || '') + '" placeholder="(16) 99999-9999"></div>' +
             '<div class="inteiro"><label>Link oficial do app (vai nas mensagens de acesso)</label><input name="link_app" type="url" maxlength="200" value="' + esc(pub.link_app || '') + '" placeholder="https://seu-app.vercel.app/"></div>' +
             '<div class="inteiro btns mt"><button class="btn btn-primario" type="submit">Salvar</button></div></form></div>' +
-        '<div class="card"><h3>Cores do aplicativo</h3><p class="sub">A cor de destaque (botões, links, barras) vale para todos. Cada pessoa escolhe sozinha o tema claro ou escuro em <b>Perfil → Aparência</b>.</p>' +
+        '<div class="card"><h3>Cores do aplicativo' + U.info('A cor de destaque (botões, links, barras) vale para todos. Cada pessoa escolhe sozinha o tema claro ou escuro, e o tamanho das letras, em Perfil → Aparência.') + '</h3>' +
           '<div class="cores" id="coresPre">' + [['#ff7a1a', 'Laranja'], ['#ef4444', 'Vermelho'], ['#ec4899', 'Rosa'], ['#a855f7', 'Roxo'], ['#3b82f6', 'Azul'], ['#06b6d4', 'Ciano'], ['#10b981', 'Verde'], ['#eab308', 'Amarelo']].map(function (c) {
             return '<button type="button" class="cor-bolinha" data-cor="' + c[0] + '" title="' + c[1] + '" aria-label="' + c[1] + '" style="background:' + c[0] + '"></button>';
           }).join('') + '</div>' +
           '<div class="linha mt"><label style="margin:0">Outra cor</label><input type="color" id="corLivre" value="' + esc(pub.cor_acento || '#ff7a1a') + '" style="width:56px;height:38px;padding:2px">' +
           '<button class="btn" id="btnCorPadrao">Voltar ao padrão</button></div></div>' +
-        '<div class="card"><h3>Meu perfil</h3><p class="sub">Seu nome, telefone e senha de acesso.</p><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
-        '<div class="card"><h3>Link da plataforma</h3><p class="sub">É o mesmo link para você e para os alunos. Cada um vê só o que pode.</p>' +
+        '<div class="card"><h3>Meu perfil</h3><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
+        '<div class="card"><h3>Link da plataforma' + U.info('É o mesmo link para você e para os alunos. Cada um vê só o que pode.') + '</h3>' +
           (U.ehLinkPreview(U.linkApp()) ? '<div class="msg msg-aviso">Este é um link de <b>teste</b> da Vercel (pede login na Vercel). Preencha o <b>link oficial</b> acima.</div>' : '') +
           '<div class="linha nowrap"><input readonly value="' + esc(U.linkApp()) + '" id="linkApp"><button class="btn" id="btnCopiarLink">' + ic('copiar', 'p') + '</button></div></div>' +
 
-        '<div class="card"><h3>Notificações neste aparelho</h3>' +
-          '<p class="sub">Situação: <b>' + ({ granted: 'ativadas', denied: 'bloqueadas no navegador', 'default': 'ainda não autorizadas' }[permissao] || permissao) + '</b>. ' +
-          'Com o app aberto (mesmo em outra aba), você recebe um alerta com som quando um aluno começar ou terminar um treino ou mandar mensagem.</p>' +
+        '<div class="card"><h3>Notificações neste aparelho' + U.info('Com o app aberto (mesmo em outra aba), você recebe um alerta com som quando um aluno começar ou terminar um treino ou mandar mensagem.') + '</h3>' +
+          '<p class="sub">Situação: <b>' + ({ granted: 'ativadas', denied: 'bloqueadas no navegador', 'default': 'ainda não autorizadas' }[permissao] || permissao) + '</b></p>' +
           '<div class="btns"><button class="btn btn-primario" id="btnPermissao">' + ic('sino', 'p') + 'Ativar notificações</button>' +
           '<button class="btn" id="btnTestar">Testar som</button></div></div>' +
 
-        '<div class="card"><h3>Avisos no Telegram (opcional)</h3>' +
-          '<p class="sub">Para receber no celular <b>mesmo com o app fechado</b>. Passo a passo no LEIA-ME (seção "Avisos no Telegram"). ' +
-          'Precisa da extensão <b>pg_net</b> ligada no Supabase.</p>' +
-          '<form id="formTg"><label>Token do bot</label><input name="telegram_token" autocomplete="off" value="' + esc(c.telegram_token || '') + '" placeholder="123456:ABC-DEF...">' +
-          '<label>Chat ID</label><input name="telegram_chat_id" autocomplete="off" value="' + esc(c.telegram_chat_id || '') + '" placeholder="123456789">' +
-          '<div class="btns mt"><button class="btn btn-primario" type="submit">Salvar</button></div></form></div>' +
-
-        (API.demo ? '<div class="card"><h3>Modo demonstração</h3><p class="sub">Apaga tudo o que foi feito no modo demonstração e volta aos dados de exemplo.</p>' +
+        (API.demo ? '<div class="card"><h3>Modo demonstração' + U.info('Apaga tudo o que foi feito no modo demonstração e volta aos dados de exemplo.') + '</h3>' +
           '<button class="btn btn-perigo" id="btnResetDemo">Restaurar dados de exemplo</button></div>' : '') +
         '</div>';
       $('#formAcademia', el).onsubmit = function (e) {
@@ -1533,10 +1522,6 @@
         Notification.requestPermission().then(function () { App.navegar(); });
       };
       $('#btnTestar', el).onclick = function () { U.bip(); U.toast('<b>Teste</b>Assim chega o aviso quando um aluno começar um treino.', 'ok'); };
-      $('#formTg', el).onsubmit = function (e) {
-        e.preventDefault();
-        API.salvarConfig(U.valoresForm(e.target)).then(function () { U.toast('Configuração salva.', 'ok'); }).catch(U.erro);
-      };
       var rd = $('#btnResetDemo', el);
       if (rd) rd.onclick = function () {
         U.confirmar('Restaurar demonstração', 'Apagar os dados do modo demonstração?', 'Restaurar', true).then(function (ok) {
