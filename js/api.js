@@ -287,7 +287,14 @@
             var o = {}; CAMPOS_EX.forEach(function (c) { o[c] = String(e[c] || ''); }); return o;
           })
         };
-        return sb.rpc('salvar_treino', { p: p }).then(ok);
+        return sb.rpc('salvar_treino', { p: p }).then(ok).then(function (id) {
+          if (p.modalidade === 'musculacao') return id;
+          // o banco precisa estar atualizado (schema.sql) para guardar categoria, distância, tempo e ritmo
+          return sb.from('treinos').select('modalidade').eq('id', id).maybeSingle().then(ok).then(function (r) {
+            if (r && r.modalidade !== p.modalidade) throw new Error('O banco de dados está desatualizado e não guardou a categoria nem a distância/tempo/ritmo. Rode o arquivo supabase/schema.sql no SQL Editor do Supabase e salve o treino de novo.');
+            return id;
+          });
+        });
       },
       excluirTreino: function (id) {
         return sb.from('treinos').delete().eq('id', id).then(ok);
