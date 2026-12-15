@@ -404,6 +404,11 @@
     var n = Number(txt);
     return isFinite(n) && n >= 0 ? n : null;
   }
+  function partesTempo(v) {
+    if (v === null || v === undefined || v === '') return { h: '', m: '', s: '' };
+    var n = Number(v), h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), x = Math.round((n % 60) * 100) / 100;
+    return { h: h ? String(h) : '', m: (h || m) ? String(m) : '', s: String(x).replace('.', ',') };
+  }
   function valorParaCampo(v, tipo) {
     if (v === null || v === undefined || v === '') return '';
     if (tipo !== 'tempo') return String(v).replace('.', ',');
@@ -464,9 +469,14 @@
               nomes.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>' +
             '<div class="inteiro" id="tsTipoBox"' + (conhecido || t.tipo ? ' hidden' : '') + '><label>Como esse teste é medido?</label><select name="tipo" id="tsTipo">' +
               Object.keys(TIPOS).map(function (k) { return '<option value="' + k + '"' + (k === (t.tipo || 'reps') ? ' selected' : '') + '>' + TIPOS[k] + '</option>'; }).join('') + '</select></div>' +
-            '<div><label id="tsRotulo">Resultado</label><input name="valor" id="tsValor" inputmode="decimal" value="' + esc(novo ? '' : valorParaCampo(t.valor, t.tipo)) + '" autocomplete="off"></div>' +
+            '<div><label><span id="tsRotulo">Resultado</span><span id="tsInfo"></span></label>' +
+              '<input name="valor" id="tsValor" inputmode="decimal" value="' + esc(novo || t.tipo === 'tempo' ? '' : valorParaCampo(t.valor, t.tipo)) + '" autocomplete="off">' +
+              '<div class="tempo-campos" id="tsTempo" hidden>' +
+                '<label>Horas<input name="th" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="0" value="' + esc(partesTempo(t.tipo === 'tempo' ? t.valor : '').h) + '" autocomplete="off"></label>' +
+                '<label>Min<input name="tm" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="0" value="' + esc(partesTempo(t.tipo === 'tempo' ? t.valor : '').m) + '" autocomplete="off"></label>' +
+                '<label>Seg<input name="ts" inputmode="decimal" maxlength="6" placeholder="0" value="' + esc(partesTempo(t.tipo === 'tempo' ? t.valor : '').s) + '" autocomplete="off"></label>' +
+              '</div></div>' +
             '<div><label>Data</label><input type="date" name="data" value="' + esc(t.data || hoje) + '"></div>' +
-            '<div class="inteiro"><p class="sub peq" id="tsDica" style="margin:0"></p></div>' +
             '<div class="inteiro"><label>Observação (opcional)</label><input name="observacoes" maxlength="500" value="' + esc(t.observacoes || '') + '" placeholder="Ex.: pista de atletismo, vento a favor..."></div></form>',
           botoes: [
             !novo ? { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
@@ -479,8 +489,16 @@
             { texto: 'Salvar', classe: 'btn-primario', acao: function (f) {
               var v = U.valoresForm(f), tipo = infoTeste(v.teste || '', v.tipo || 'reps').tipo;
               if (!String(v.teste || '').trim()) { U.toast('Escolha ou escreva o nome do teste.', 'erro'); return false; }
-              var num = lerValor(v.valor, tipo);
-              if (num === null) { U.toast(tipo === 'tempo' ? 'Resultado inválido. Use 8:30 (min:seg) ou segundos.' : 'Resultado inválido. Use só números.', 'erro'); return false; }
+              var num;
+              if (tipo === 'tempo') {
+                var th = Number(v.th || 0), tm = Number(String(v.tm || '0')), ts = Number(String(v.ts || '0').replace(',', '.'));
+                if (![th, tm, ts].every(function (n) { return isFinite(n) && n >= 0; }) || ts >= 60 && (v.tm || v.th) || tm >= 60 && v.th) { U.toast('Tempo inválido: segundos e minutos vão até 59.', 'erro'); return false; }
+                num = th * 3600 + tm * 60 + ts;
+                if (!num) { U.toast('Informe o tempo.', 'erro'); return false; }
+              } else {
+                num = lerValor(v.valor, tipo);
+                if (num === null) { U.toast('Resultado inválido. Use só números.', 'erro'); return false; }
+              }
               return API.salvarTeste({ id: t.id, aluno_id: alunoId, teste: v.teste, tipo: tipo, valor: num, data: v.data, observacoes: v.observacoes });
             } }
           ].filter(Boolean)
@@ -499,7 +517,10 @@
           var tipo = conhecido ? infoTeste(n.value).tipo : sel.value;
           if (box) box.hidden = conhecido;
           document.getElementById('tsRotulo').textContent = { reps: 'Repetições', tempo: 'Tempo', metros: 'Distância (metros)', cm: 'Centímetros' }[tipo];
-          document.getElementById('tsDica').textContent = tipo === 'tempo' ? 'Digite minutos:segundos (ex.: 8:30). Para tempos curtos, só os segundos (ex.: 13,5).' : '';
+          document.getElementById('tsValor').hidden = tipo === 'tempo';
+          document.getElementById('tsTempo').hidden = tipo !== 'tempo';
+          var inf = document.getElementById('tsInfo'), txt = tipo === 'tempo' ? 'Preencha horas, minutos e segundos. Ex.: 8:30 = 8 em Min e 30 em Seg. Para tempos curtos, só os segundos (pode usar vírgula: 13,5).' : '';
+          if (inf && inf.dataset.t !== txt) { inf.dataset.t = txt; inf.innerHTML = txt ? U.info(txt) : ''; }
         }
         document.addEventListener('input', function (e) { if (e.target && (e.target.id === 'tsNome' || e.target.id === 'tsTipo')) ajustar(); });
         document.addEventListener('change', function (e) { if (e.target && (e.target.id === 'tsNome' || e.target.id === 'tsTipo')) ajustar(); });

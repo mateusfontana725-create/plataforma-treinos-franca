@@ -479,3 +479,7 @@ html[data-tema="claro"] .modal-fundo { background: rgba(20, 28, 48, .45); }
 .campos > *, .modal, .modal-corpo, .cat-chips { min-width: 0; }
 .cat-chips { max-width: 100%; }
 [hidden] { display: none !important; }
+
+.tempo-campos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tempo-campos label{font-size:.78rem;margin:0}
+.tempo-campos input{text-align:center;font-size:1.1rem}
