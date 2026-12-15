@@ -651,6 +651,17 @@
     for (var k = 0; k < ORDEM_MOD.length; k++) if (window.ALIAS_MODALIDADE[ORDEM_MOD[k]].indexOf(n) >= 0) return ORDEM_MOD[k];
     return '';
   }
+  function modalidadeNaFrase(t) {
+    var m = modalidadePorPalavra(t);
+    if (m) return m;
+    var ps = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+    for (var i = 0; i < ps.length; i++) {
+      if (ps[i] === 'treino') continue;                    // "treino" sozinho é genérico
+      m = modalidadePorPalavra(ps[i]);
+      if (m) return m;
+    }
+    return '';
+  }
   function exemploDe(id) {
     var M = MODALIDADES[id];
     return (M.curto || M.nome.split(' ')[0]) + '; Nome do treino; Orientações gerais (opcional)\n' + M.cabecalho + '\n' + M.exemplo;
@@ -677,7 +688,7 @@
   function interpretarTreinoTexto(texto, modalidadeAtual) {
     var linhas = String(texto || '').replace(/\r/g, '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
     var sep = /;/.test(texto) ? ';' : (/\t/.test(texto) ? '\t' : (/\|/.test(texto) ? '|' : ';'));
-    var res = { modalidade: '', nome: '', descricao: '', exercicios: [], avisos: [] }, treinos = 0;
+    var res = { modalidade: '', nome: '', descricao: '', exercicios: [], avisos: [] }, treinos = 0, cabecalhoVisto = false, camposVistos = {};
     var mod = modalidadeAtual || 'musculacao', cols = MODALIDADES[mod].texto.slice();
     var apelidos = { exercicio: 'exercicio', etapa: 'exercicio', atividade: 'exercicio', nome: 'exercicio', series: 'series', serie: 'series', voltas: 'series',
       repeticoes: 'repeticoes', reps: 'repeticoes', rep: 'repeticoes', carga: 'carga', peso: 'carga', descanso: 'descanso', intervalo: 'descanso', recuperacao: 'descanso',
@@ -694,6 +705,8 @@
     linhas.forEach(function (linha) {
       var c = linha.split(sep).map(function (x) { return x.trim(); });
       var m = modalidadePorPalavra(c[0]);
+      // 1ª linha sem a palavra exata: aceita "Treino de corrida; Tiros" (poucas células, nenhuma numérica)
+      if (!m && treinos === 0 && !cabecalhoVisto && c.length <= 3 && !c.some(function (x) { return /\d/.test(x); }) && !campoDe(c[0])) m = modalidadeNaFrase(c[0]);
       if (m && (c.length > 1 || treinos === 0)) {          // 1ª palavra = categoria: abre um treino
         treinos++;
         if (treinos === 1) { mod = m; res.modalidade = m; cols = MODALIDADES[m].texto.slice(); res.nome = c[1] || ''; res.descricao = c.slice(2).join('; ').trim(); }
@@ -703,6 +716,8 @@
       var n0 = campoDe(c[0]);
       if (n0 === 'exercicio' && c.length > 1 && c.slice(1).some(function (x) { return campoDe(x); })) {
         cols = c.map(function (x) { return campoDe(x) || ''; });   // cabeçalho define a ordem das colunas
+        cabecalhoVisto = true;
+        c.forEach(function (x) { camposVistos[semAcentoTxt(x)] = true; });
         return;
       }
       var o = {};
@@ -725,6 +740,21 @@
       res.exercicios.push(o);
     });
     if (treinos > 1) res.avisos.push('Havia mais de um treino no texto: usei só o primeiro.');
+    if (!res.modalidade && res.exercicios.length) {
+      var d = modalidadeNaFrase(res.nome || '');
+      if (!d) {
+        var cv = Object.keys(camposVistos).join(' ');
+        if (/estilo|nado/.test(cv)) d = 'natacao';
+        else if (/cadencia|rpm/.test(cv)) d = 'ciclismo';
+        else if (/distancia|dist|ritmo|pace/.test(cv)) d = 'corrida';
+        else if (res.exercicios.some(function (e) { return e.estilo; })) d = 'natacao';
+        else if (res.exercicios.some(function (e) { return e.distancia || e.ritmo; })) d = 'corrida';
+      }
+      if (d) {
+        res.modalidade = d; res.deduzida = true;
+        if (MODALIDADES[d].texto.indexOf('repeticoes') < 0) res.exercicios.forEach(function (e) { if (e.repeticoes && !e.series) { e.series = e.repeticoes; } delete e.repeticoes; });
+      }
+    }
     return res;
   }
   // "Supino reto 4x10 20kg 60s" -> {exercicio, series, repeticoes, carga, descanso}
@@ -1027,7 +1057,7 @@
             if (r.descricao && !$('#tDesc', el).value.trim()) $('#tDesc', el).value = r.descricao;
             alterado = true;
             pintarExercicios(lista);
-            U.toast(r.exercicios.length + ' exercício(s) preenchido(s). Confira e ajuste.' + (r.avisos.length ? ' ' + r.avisos.join(' ') : ''), 'ok', 6000);
+            U.toast((r.modalidade ? 'Tipo: ' + MODALIDADES[r.modalidade].nome + (r.deduzida ? ' (deduzido do texto)' : '') + '. ' : '') + r.exercicios.length + ' item(ns) preenchido(s). Confira e ajuste.' + (r.avisos.length ? ' ' + r.avisos.join(' ') : ''), 'ok', 6000);
           } }]
         });
         setTimeout(function () {
