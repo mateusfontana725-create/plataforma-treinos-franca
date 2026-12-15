@@ -276,12 +276,7 @@
       tSalvar = setTimeout(function () { API.salvarProgresso(sessao.id, progresso).catch(function () { /* tenta de novo na próxima */ }); }, 900);
     }
 
-    el.innerHTML = '<div class="pagina">' +
-      '<div class="sessao-topo"><div class="linha entre nowrap"><div class="cresce"><b class="trunc" style="display:block">' + esc(treino.nome) + '</b>' +
-        '<span class="sub peq" id="txtProg"></span></div><span class="cronometro" id="cron">00:00</span></div>' +
-        '<div class="barra-progresso" style="margin-top:8px"><div id="barra" style="width:0"></div></div></div>' +
-      (treino.descricao ? '<div class="msg msg-aviso mb" style="margin-top:0">' + esc(treino.descricao) + '</div>' : '') +
-      '<div id="exs">' + treino.exercicios.map(function (e, i) {
+    function exHtml(e, i) {
         var p = progresso[e.id];
         return '<div class="ex" data-ex="' + e.id + '"><div class="ex-cab"><button class="ex-num" data-feito style="border:0;cursor:pointer" aria-label="Marcar como feito">' + (i + 1) + '</button>' +
           '<div class="cresce"><div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e) + '</div>' +
@@ -291,7 +286,14 @@
           }).join('') + '</div>' +
           '<div class="carga-usada"><span class="sub peq">Carga que usei:</span><input data-carga placeholder="' + esc(e.carga || 'ex.: 20 kg') + '" value="' + esc(p.carga || '') + '" maxlength="40"></div>' +
           ultimoRecordeHtml(ultimas[chaveEx(e.exercicio)]) + '</div>';
-      }).join('') + '</div>' +
+    }
+
+    el.innerHTML = '<div class="pagina">' +
+      '<div class="sessao-topo"><div class="linha entre nowrap"><div class="cresce"><b class="trunc" style="display:block">' + esc(treino.nome) + '</b>' +
+        '<span class="sub peq" id="txtProg"></span></div><span class="cronometro" id="cron">00:00</span><button class="btn btn-peq" id="btnModo" style="margin-left:8px"></button></div>' +
+        '<div class="barra-progresso" style="margin-top:8px"><div id="barra" style="width:0"></div></div></div>' +
+      (treino.descricao ? '<div class="msg msg-aviso mb" style="margin-top:0">' + esc(treino.descricao) + '</div>' : '') +
+      '<div id="exs"></div><div id="foco" class="foco" hidden></div>' +
       '<div class="btns mt"><button class="btn btn-ok btn-grande cresce" id="btnFinalizar">' + ic('check', 'p') + 'Finalizar treino</button></div>' +
       '<div class="centro mt"><button class="btn btn-fantasma btn-peq" id="btnCancelar">Cancelar este treino</button></div>' +
       '</div><div id="descanso"></div>';
@@ -303,23 +305,71 @@
         var p = progresso[e.id];
         p.feito = p.series.length ? p.series.every(Boolean) : !!p.feito;
         if (p.feito) feitos++;
-        var box = $('[data-ex="' + e.id + '"]', el);
-        box.classList.toggle('feito', p.feito);
-        $('[data-feito]', box).innerHTML = p.feito ? '✓' : String(treino.exercicios.indexOf(e) + 1);
+        var box = $('#exs [data-ex="' + e.id + '"]', el);
+        if (box) {
+          box.classList.toggle('feito', p.feito);
+          $('[data-feito]', box).innerHTML = p.feito ? '✓' : String(treino.exercicios.indexOf(e) + 1);
+        }
       });
       $('#txtProg', el).textContent = feitos + ' de ' + total + ' exercícios';
       $('#barra', el).style.width = (total ? feitos / total * 100 : 0) + '%';
       return feitos;
     }
+    function renderLista() { $('#exs', el).innerHTML = treino.exercicios.map(exHtml).join(''); }
+    renderLista();
     atualizar();
 
-    var cron = setInterval(function () {
-      var c = $('#cron', el);
-      if (!c) return;
+    function cronTxt() {
       var s = Math.floor((Date.now() - new Date(sessao.iniciado_em)) / 1000);
       var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
-      c.textContent = (h ? h + ':' : '') + ('0' + m).slice(-2) + ':' + ('0' + ss).slice(-2);
+      return (h ? h + ':' : '') + ('0' + m).slice(-2) + ':' + ('0' + ss).slice(-2);
+    }
+    var cron = setInterval(function () {
+      var c = $('#cron', el);
+      if (!c) { clearInterval(cron); document.body.classList.remove('foco-ativo'); return; }
+      c.textContent = cronTxt();
+      var cf = $('#cronFoco', el);
+      if (cf) cf.textContent = c.textContent;
     }, 1000);
+
+    /* Modo "um por vez" (tela cheia, como um story) ou lista com todos os exercícios */
+    var modo = 'foco', atual = 0;
+    try { modo = localStorage.getItem('tf_modo_sessao') === 'lista' ? 'lista' : 'foco'; } catch (e) { /* ignora */ }
+    for (var q = 0; q < treino.exercicios.length; q++) { if (!progresso[treino.exercicios[q].id].feito) { atual = q; break; } }
+    function proximoPendente(de) {
+      var n = treino.exercicios.length;
+      for (var k = 1; k < n; k++) {
+        var i = (de + k) % n;
+        if (!progresso[treino.exercicios[i].id].feito) return i;
+      }
+      return -1;
+    }
+    function renderFoco() {
+      var n = treino.exercicios.length, e = treino.exercicios[atual];
+      atualizar();
+      $('#foco', el).innerHTML =
+        '<div class="foco-topo"><div class="segs">' + treino.exercicios.map(function (x, i) {
+          return '<button class="seg ' + (progresso[x.id].feito ? 'feito ' : '') + (i === atual ? 'atual' : '') + '" data-ir="' + i + '" aria-label="Exercício ' + (i + 1) + '"></button>';
+        }).join('') + '</div>' +
+        '<div class="linha entre nowrap" style="margin-top:10px"><div class="cresce"><b class="trunc" style="display:block">' + esc(treino.nome) + '</b>' +
+          '<span class="sub peq">Exercício ' + (atual + 1) + ' de ' + n + '</span></div>' +
+          '<span class="cronometro" id="cronFoco">' + cronTxt() + '</span>' +
+          '<button class="btn btn-peq" data-modo="lista" style="margin-left:8px">' + ic('menu', 'p') + 'Ver treino todo</button></div></div>' +
+        '<div class="foco-corpo">' + exHtml(e, atual) + '</div>' +
+        '<div class="foco-rodape">' + (atual > 0 ? '<button class="btn" data-nav="-1">' + ic('esquerda', 'p') + 'Anterior</button>' : '<span></span>') +
+          (atual < n - 1 ? '<button class="btn btn-primario" data-nav="1">Próximo' + ic('direita', 'p') + '</button>'
+            : '<button class="btn btn-ok" data-finalizar>' + ic('check', 'p') + 'Finalizar treino</button>') + '</div>';
+    }
+    function setModo(m) {
+      modo = m;
+      try { localStorage.setItem('tf_modo_sessao', m); } catch (e) { /* ignora */ }
+      $('#foco', el).hidden = m !== 'foco';
+      $('#exs', el).hidden = m === 'foco';
+      document.body.classList.toggle('foco-ativo', m === 'foco');
+      $('#btnModo', el).innerHTML = ic('play', 'p') + 'Um por vez';
+      $('#btnModo', el).style.display = m === 'foco' ? 'none' : '';
+      if (m === 'foco') renderFoco(); else { renderLista(); atualizar(); }
+    }
 
     // Cronômetro de descanso
     var tDesc = null, fimDesc = 0;
@@ -347,7 +397,15 @@
       tDesc = setInterval(tick, 250);
     }
 
-    $('#exs', el).addEventListener('click', function (ev) {
+    el.addEventListener('click', function (ev) {
+      var nav = ev.target.closest('[data-nav]');
+      if (nav) { atual = Math.max(0, Math.min(treino.exercicios.length - 1, atual + (+nav.dataset.nav))); renderFoco(); return; }
+      var ir = ev.target.closest('[data-ir]');
+      if (ir) { atual = +ir.dataset.ir; renderFoco(); return; }
+      var mo = ev.target.closest('[data-modo]');
+      if (mo) { setModo(mo.dataset.modo); return; }
+      if (ev.target.closest('#btnModo')) { setModo('foco'); return; }
+      if (ev.target.closest('[data-finalizar]')) { $('#btnFinalizar', el).click(); return; }
       var box = ev.target.closest('[data-ex]');
       if (!box) return;
       var e = exPorId(box.dataset.ex), p = progresso[e.id];
@@ -359,11 +417,18 @@
         bs.textContent = p.series[j] ? '✓' : j + 1;
         var feitosAntes = atualizar();
         salvar();
+        var idxAntes = atual;
+        if (modo === 'foco') renderFoco();
         if (p.series[j]) {
           if (navigator.vibrate) navigator.vibrate(30);
           var acabouTudo = feitosAntes === treino.exercicios.length;
           if (!acabouTudo) iniciarDescanso(segundosDescanso(e.descanso));
           else { pararDescanso(); U.toast('<b>Todos os exercícios feitos! 🎉</b>Toque em "Finalizar treino".', 'ok'); }
+          // terminou todas as séries deste exercício: depois de um instante, mostra o próximo pendente
+          if (modo === 'foco' && p.feito) {
+            var prox = proximoPendente(idxAntes);
+            if (prox >= 0) setTimeout(function () { if (modo === 'foco' && atual === idxAntes) { atual = prox; renderFoco(); } }, 700);
+          }
         }
         return;
       }
@@ -372,15 +437,17 @@
         p.series = p.series.map(function () { return marcar; });
         $$('[data-serie]', box).forEach(function (b, j) { b.classList.toggle('ok', marcar); b.textContent = marcar ? '✓' : j + 1; });
         atualizar(); salvar();
+        if (modo === 'foco') renderFoco();
       }
     });
-    $('#exs', el).addEventListener('input', function (ev) {
+    el.addEventListener('input', function (ev) {
       if (ev.target.dataset.carga === undefined) return;
       progresso[ev.target.closest('[data-ex]').dataset.ex].carga = ev.target.value.trim();
       salvar();
     });
 
     function limparLocal() { try { localStorage.removeItem(chaveLocal); } catch (e) { /* ignora */ } }
+    setModo(modo);
 
     $('#btnFinalizar', el).onclick = function () {
       var feitos = atualizar(), total = treino.exercicios.length;
@@ -410,7 +477,7 @@
       }).then(function (ok) {
         if (!ok) return;
         limparLocal();
-        clearInterval(cron); pararDescanso();
+        clearInterval(cron); pararDescanso(); document.body.classList.remove('foco-ativo');
         var min = U.duracaoMin(sessao.iniciado_em);
         return API.recordesDaSessao(sessao.id).catch(function () { return []; }).then(function (recs) {
           el.innerHTML = '<div class="pagina centro" style="padding-top:8vh"><div style="font-size:4rem">🏆</div><h1>Treino concluído!</h1>' +
