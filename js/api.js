@@ -255,6 +255,11 @@
       },
 
       /* ---- Biblioteca ---- */
+      nomesExerciciosUsados: function () {
+        return sb.from('treino_exercicios').select('exercicio').limit(2000).then(ok).then(function (l) {
+          return l.map(function (x) { return x.exercicio; });
+        });
+      },
       listarBiblioteca: function () {
         return sb.from('biblioteca').select('*').order('grupo').order('nome').then(ok);
       },
@@ -994,6 +999,9 @@
         }, true);
       },
 
+      nomesExerciciosUsados: function () {
+        return exec(function (db) { return db.treino_exercicios.map(function (x) { return x.exercicio; }); });
+      },
       listarBiblioteca: function () {
         return exec(function (db) {
           exigirEquipe();

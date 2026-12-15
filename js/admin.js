@@ -542,13 +542,14 @@
       API.obterPerfil(params.id),
       novo ? Promise.resolve(null) : API.obterTreino(params.tid),
       API.listarBiblioteca(),
-      API.listarTreinos(params.id)
+      API.listarTreinos(params.id),
+      API.nomesExerciciosUsados().catch(function () { return []; })
     ]).then(function (r) {
       var aluno = r[0], treino = r[1], existentes = r[3];
       if (!aluno) throw new Error('Aluno não encontrado.');
       if (!novo && !treino) throw new Error('Treino não encontrado.');
       montarEditor(el, {
-        novo: novo, bib: r[2], aluno: aluno,
+        novo: novo, bib: r[2], usados: r[4], aluno: aluno,
         abas: existentes.map(function (t) { return t.aba; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }),
         treino: treino || { aluno_id: aluno.id, nome: '', descricao: '', aba: '', ativo: true, ordem: existentes.length + 1, exercicios: [{}] },
         voltar: '#/aluno/' + aluno.id + '/treinos', voltarTexto: aluno.nome,
@@ -655,6 +656,7 @@
           '<span class="sub peq">Comece a digitar para usar a biblioteca</span></div>' +
         '<div id="exs"></div>' +
         '<button type="button" class="btn btn-bloco" id="btnAddEx">' + ic('mais', 'p') + 'Adicionar exercício</button>' +
+        '<button type="button" class="btn btn-bloco mt" id="btnTexto">' + ic('editar', 'p') + 'Escrever exercícios por texto</button>' +
         '<div class="btns mt" style="position:sticky;bottom:calc(var(--nav-h) + 10px);background:var(--bg);padding:10px 0;z-index:5">' +
           '<button class="btn btn-primario btn-grande cresce" id="btnSalvar">' + ic('check', 'p') + (modelo ? 'Salvar treino pronto' : 'Salvar treino') + '</button>' +
           '<a class="btn btn-grande" href="' + cfg.voltar + '">Cancelar</a></div></div>';
@@ -670,7 +672,18 @@
         var t = semAcento(inp.value.trim());
         var achados = bib.filter(function (b) {
           return !t || semAcento(b.nome).indexOf(t) >= 0 || semAcento(b.grupo).indexOf(t) >= 0;
-        }).slice(0, 8);
+        });
+        // nomes já usados em treinos (que não estão na biblioteca), do mais frequente ao menos
+        var cont = {}, nomesBib = bib.map(function (b) { return semAcento(b.nome); });
+        (cfg.usados || []).forEach(function (n) {
+          var k = semAcento(String(n || '').trim()); if (!k || nomesBib.indexOf(k) >= 0) return;
+          (cont[k] = cont[k] || { nome: String(n).trim(), n: 0 }).n++;
+        });
+        Object.keys(cont).map(function (k) { return cont[k]; })
+          .filter(function (c) { return !t || semAcento(c.nome).indexOf(t) >= 0; })
+          .sort(function (a, b) { return b.n - a.n; })
+          .forEach(function (c) { achados.push({ nome: c.nome, grupo: 'usado antes' }); });
+        achados = achados.slice(0, 10);
         if (!achados.length) { box.hidden = true; return; }
         box.innerHTML = achados.map(function (b) {
           return '<button type="button" class="ac-item" data-ac="' + esc(b.nome) + '"><b>' + esc(b.nome) + '</b>' +
@@ -739,6 +752,31 @@
         alterado = true;
         pintarExercicios(lista);
       });
+      // "Supino reto 4x10 20kg 60s" -> {exercicio, series, repeticoes, carga, descanso}
+      function interpretarLinha(l) {
+        var o = {}, t = ' ' + l.trim() + ' ', m;
+        if ((m = t.match(/(\d+)\s*[xX×]\s*(\d+(?:\s*[-–]\s*\d+)?)/))) { o.series = m[1]; o.repeticoes = m[2].replace(/\s/g, ''); t = t.replace(m[0], ' '); }
+        if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*kg/i))) { o.carga = m[1].replace(',', '.') + ' kg'; t = t.replace(m[0], ' '); }
+        if ((m = t.match(/(\d+)\s*(seg|s|min)\b/i))) { o.descanso = m[1] + (m[2].toLowerCase() === 'min' ? ' min' : 's'); t = t.replace(m[0], ' '); }
+        o.exercicio = t.replace(/^[\s\-–•*\d.)]+(?=[A-Za-zÀ-ú])/, '').replace(/[\s,;:\-–]+$/, '').replace(/\s+/g, ' ').trim();
+        return o;
+      }
+      $('#btnTexto', el).onclick = function () {
+        U.modal({
+          titulo: 'Escrever exercícios por texto',
+          html: '<form><p class="sub peq">Um exercício por linha. Séries x repetições, carga e descanso são opcionais, em qualquer ordem. Ex.:</p>' +
+            '<p class="sub peq"><i>Supino reto 4x10 20kg 60s<br>Crucifixo 3x12<br>Prancha</i></p>' +
+            '<textarea name="texto" rows="8" placeholder="Supino reto 4x10 20kg 60s"></textarea></form>',
+          botoes: [{ texto: 'Cancelar' }, { texto: 'Adicionar', classe: 'btn-primario', acao: function (f) {
+            var linhas = (U.valoresForm(f).texto || '').split(/\n/).map(interpretarLinha).filter(function (x) { return x.exercicio; });
+            if (!linhas.length) { U.toast('Escreva pelo menos um exercício.', 'erro'); return false; }
+            var lista = lerExercicios().filter(function (x) { return x.exercicio; });
+            alterado = true;
+            pintarExercicios(lista.concat(linhas));
+            U.toast(linhas.length + ' exercício(s) adicionado(s). Confira e ajuste se precisar.', 'ok');
+          } }]
+        });
+      };
       $('#btnAddEx', el).onclick = function () {
         var lista = lerExercicios();
         var ult = lista[lista.length - 1] || {};
@@ -1306,7 +1344,7 @@
 
   App.rota('/modelos/:mid', function (el, params) {
     var novo = params.mid === 'novo';
-    return Promise.all([API.listarModelos(), API.listarBiblioteca()]).then(function (r) {
+    return Promise.all([API.listarModelos(), API.listarBiblioteca(), API.nomesExerciciosUsados().catch(function () { return []; })]).then(function (r) {
       var ms = r[0];
       var m = novo ? { nome: '', categoria: '', descricao: '', exercicios: [{}] } : ms.filter(function (x) { return x.id === params.mid; })[0];
       if (!m) throw new Error('Treino pronto não encontrado.');
@@ -1322,7 +1360,7 @@
         return;
       }
       montarEditor(el, {
-        novo: novo, bib: r[1], treino: m,
+        novo: novo, bib: r[1], usados: r[2], treino: m,
         voltar: '#/modelos', voltarTexto: 'Treinos prontos',
         titulo: novo ? 'Novo treino pronto' : 'Editar treino pronto',
         sub: 'Modelo para aplicar em vários alunos. Quem já recebeu não muda ao editar aqui.',

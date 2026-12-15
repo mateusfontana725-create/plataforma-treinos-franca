@@ -283,9 +283,9 @@
     treino.exercicios.forEach(function (e) {
       var p = progresso[e.id] = progresso[e.id] || {};
       p.nome = e.exercicio;
-      // carga automática: começa com a última que o aluno usou neste exercício (ele pode trocar)
+      // carga automática: começa com a carga mais alta (recorde) que o aluno já fez neste exercício (ele pode trocar)
       var mc = ultimas[chaveEx(e.exercicio)];
-      if (!p.carga && mc) p.carga = mc.ultima.carga_txt;
+      if (!p.carga && mc) p.carga = (mc.recorde && mc.recorde.carga_txt) || mc.ultima.carga_txt;
       var n = numSeries(e.series);
       p.series = (p.series || []).slice(0, n);
       while (p.series.length < n) p.series.push(false);
