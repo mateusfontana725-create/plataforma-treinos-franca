@@ -318,15 +318,13 @@
           (a.objetivo ? ' · ' + esc(a.objetivo) : '') + (a.ativo ? '' : ' · <span class="badge badge-erro">Inativo</span>') + '</div></div></div>' +
           '<div class="btns">' + (w ? '<a class="btn btn-peq" target="_blank" rel="noopener" href="' + esc(w) + '">' + ic('whats', 'p') + 'WhatsApp</a>' : '') +
           '<button class="btn btn-peq" id="btnAcesso">' + ic('chave', 'p') + 'Enviar acesso</button>' +
-          '<button class="btn btn-peq" id="btnEditarAluno">' + ic('editar', 'p') + 'Editar</button>' +
-          '<button class="btn btn-peq btn-perigo" id="btnExcluirAluno">' + ic('lixo', 'p') + 'Excluir</button></div></div>' +
+          '<button class="btn btn-peq" id="btnEditarAluno">' + ic('editar', 'p') + 'Editar</button></div></div>' +
         (a.observacoes ? '<div class="msg msg-aviso mb" style="margin-top:0">' + esc(a.observacoes) + '</div>' : '') +
         '<div class="abas">' + ABAS_ALUNO.map(function (x) {
           return '<a class="aba ' + (x[0] === aba ? 'ativa' : '') + '" href="#/aluno/' + a.id + '/' + x[0] + '">' + ic(x[2], 'p') + x[1] + '</a>';
         }).join('') + '</div><div id="abaConteudo"><div class="spinner"></div></div></div>';
       $('#btnAcesso', el).onclick = function () { mostrarAcesso(a); };
       $('#btnEditarAluno', el).onclick = function () { editarAluno(a).then(function (ok) { if (ok) App.navegar(); }).catch(U.erro); };
-      $('#btnExcluirAluno', el).onclick = function () { excluirAluno(a).then(function (ok) { if (ok) App.ir('/alunos'); }).catch(U.erro); };
       var alvo = $('#abaConteudo', el);
       var fn = { treinos: abaTreinos, historico: abaHistorico, cargas: abaCargas, avaliacoes: abaAvaliacoes, mensagens: abaMensagens, dados: abaDados }[aba] || abaTreinos;
       return fn(alvo, a);
@@ -379,15 +377,11 @@
     return API.listarTreinos(aluno.id).then(function (treinos) {
       var abasNomes = treinos.map(function (t) { return t.aba; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; });
       el.innerHTML = '<div class="btns mb"><a class="btn btn-primario" href="#/aluno/' + aluno.id + '/treino/novo">' + ic('mais', 'p') + 'Novo treino</a>' +
-        '<button class="btn" id="btnModelo">' + ic('livro', 'p') + 'Usar treino pronto</button>' +
-        '<button class="btn" id="btnImportar">' + ic('copiar', 'p') + 'Copiar de outro aluno</button>' +
-        (treinos.length ? '<button class="btn btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + 'Imprimir</button>' : '') + '</div>' +
-        (treinos.length ? '<div class="card"><div class="linha entre mb" style="gap:8px"><div class="sub peq">Abas do aluno: ele vê "Meu treino" (treinos sem aba) e uma aba para cada nome abaixo. Toque numa aba para renomear ou excluir.</div>' +
-          '<button class="btn btn-peq btn-primario" id="btnNovaAba">' + ic('mais', 'p') + 'Nova aba</button></div>' +
-          (abasNomes.length ? '<div class="chips">' + abasNomes.map(function (n) {
-            return '<button type="button" class="chip" style="cursor:pointer;color:var(--texto)" data-renaba="' + esc(n) + '">' + esc(n) + ' (' +
-              treinos.filter(function (t) { return t.aba === n; }).length + ') ' + ic('editar', 'p') + '</button>';
-          }).join('') + '</div>' : '<p class="sub peq">Nenhuma aba ainda.</p>') + '</div>' : '') +
+        '<button class="btn" id="btnMaisTopo">Mais ' + ic('baixo', 'p') + '</button></div>' +
+        (abasNomes.length ? '<div class="chips mb">' + abasNomes.map(function (n) {
+          return '<button type="button" class="chip" style="cursor:pointer;color:var(--texto)" data-renaba="' + esc(n) + '">' + esc(n) + ' (' +
+            treinos.filter(function (t) { return t.aba === n; }).length + ') ' + ic('editar', 'p') + '</button>';
+        }).join('') + '</div>' : '') +
         (treinos.length ? treinos.map(function (t, i) {
           return '<div class="card ' + (t.ativo ? '' : 'inativo') + '" style="' + (t.ativo ? '' : 'opacity:.6') + '">' +
             '<div class="card-titulo"><div class="letra" aria-hidden="true">' + esc(U.letraTreino(t.nome, i)) + '</div>' +
@@ -402,14 +396,7 @@
             }).join('') + '</ol>' +
             '<div class="btns">' +
               '<a class="btn btn-peq btn-primario" href="#/aluno/' + aluno.id + '/treino/' + t.id + '">' + ic('editar', 'p') + 'Editar</a>' +
-              '<button class="btn btn-peq" data-acao="duplicar" data-id="' + t.id + '">' + ic('copiar', 'p') + 'Duplicar</button>' +
-              '<button class="btn btn-peq" data-acao="enviar" data-id="' + t.id + '">' + ic('alunos', 'p') + 'Copiar p/ aluno</button>' +
-              '<button class="btn btn-peq" data-acao="modelo" data-id="' + t.id + '">' + ic('livro', 'p') + 'Salvar como pronto</button>' +
-              '<button class="btn btn-peq" data-acao="ativo" data-id="' + t.id + '">' + (t.ativo ? 'Ocultar' : 'Mostrar') + '</button>' +
-              '<button class="btn btn-peq" data-acao="aba" data-id="' + t.id + '">Aba</button>' +
-              (i > 0 ? '<button class="btn btn-peq btn-fantasma" data-acao="subir" data-id="' + t.id + '" title="Mover para cima">' + ic('cima', 'p') + '</button>' : '') +
-              (i < treinos.length - 1 ? '<button class="btn btn-peq btn-fantasma" data-acao="descer" data-id="' + t.id + '" title="Mover para baixo">' + ic('baixo', 'p') + '</button>' : '') +
-              '<button class="btn btn-peq btn-perigo" data-acao="excluir" data-id="' + t.id + '">' + ic('lixo', 'p') + '</button>' +
+              '<button class="btn btn-peq" data-mais="' + t.id + '">Mais ' + ic('baixo', 'p') + '</button>' +
             '</div></div>';
         }).join('') : '<div class="card">' + U.vazio('haltere', 'Este aluno ainda não tem treinos. Use um treino pronto, crie um personalizado ou copie de outro aluno.') + '</div>');
 
@@ -417,9 +404,9 @@
       treinos.forEach(function (t) { porId[t.id] = t; });
       function recarregar() { return abaTreinos(el, aluno); }
 
-      $$('[data-acao]', el).forEach(function (b) {
-        b.onclick = function () {
-          var t = porId[b.dataset.id], ac = b.dataset.acao, i = treinos.indexOf(t);
+      function executar(ac, t) {
+        {
+          var i = treinos.indexOf(t);
           if (ac === 'excluir') {
             return U.confirmar('Excluir treino', 'Excluir <b>' + esc(t.nome) + '</b>? O histórico de treinos feitos continua salvo.', 'Excluir', true)
               .then(function (ok) { if (ok) return API.excluirTreino(t.id).then(recarregar); }).catch(U.erro);
@@ -445,6 +432,22 @@
           }
           if (ac === 'enviar') return copiarParaAluno([t], aluno).then(function () { /* nada */ }).catch(U.erro);
           if (ac === 'modelo') return salvarComoModelo(t).catch(U.erro);
+        }
+      }
+      $$('[data-mais]', el).forEach(function (b) {
+        b.onclick = function () {
+          var t = porId[b.dataset.mais], i = treinos.indexOf(t);
+          var itens = [
+            { texto: 'Duplicar', icone: 'copiar', valor: 'duplicar' },
+            { texto: 'Copiar para outro aluno', icone: 'alunos', valor: 'enviar' },
+            { texto: 'Salvar como treino pronto', icone: 'livro', valor: 'modelo' },
+            { texto: t.ativo ? 'Ocultar do aluno' : 'Mostrar ao aluno', valor: 'ativo' },
+            { texto: 'Mudar de aba', valor: 'aba' }
+          ];
+          if (i > 0) itens.push({ texto: 'Mover para cima', icone: 'cima', valor: 'subir' });
+          if (i < treinos.length - 1) itens.push({ texto: 'Mover para baixo', icone: 'baixo', valor: 'descer' });
+          itens.push({ texto: 'Excluir treino', icone: 'lixo', perigo: true, valor: 'excluir' });
+          U.menu(t.nome, itens).then(function (ac) { if (ac) executar(ac, t); });
         };
       });
       $$('[data-renaba]', el).forEach(function (b) {
@@ -463,9 +466,20 @@
             .catch(U.erro);
         };
       });
-      $('#btnModelo', el).onclick = function () { usarModelos(aluno).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
-      if ($('#btnNovaAba', el)) $('#btnNovaAba', el).onclick = function () { novaAba(treinos, abasNomes).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
-      $('#btnImportar', el).onclick = function () { importarDeAluno(aluno).then(function (n) { if (n) recarregar(); }).catch(U.erro); };
+      $('#btnMaisTopo', el).onclick = function () {
+        var itens = [
+          { texto: 'Usar treino pronto', icone: 'livro', valor: 'modelo' },
+          { texto: 'Copiar de outro aluno', icone: 'copiar', valor: 'importar' },
+          { texto: 'Nova aba', icone: 'mais', valor: 'aba' }
+        ];
+        if (treinos.length) itens.push({ texto: 'Imprimir', icone: 'impressora', valor: 'imprimir' });
+        U.menu('Treinos de ' + aluno.nome, itens).then(function (ac) {
+          if (ac === 'modelo') return usarModelos(aluno).then(function (n) { if (n) recarregar(); });
+          if (ac === 'importar') return importarDeAluno(aluno).then(function (n) { if (n) recarregar(); });
+          if (ac === 'aba') return novaAba(treinos, abasNomes).then(function (n) { if (n) recarregar(); });
+          if (ac === 'imprimir') window.print();
+        }).catch(U.erro);
+      };
     });
   }
 
@@ -566,6 +580,74 @@
     });
   }, A);
 
+
+  /* ---------- Importar treino a partir de texto (estilo CSV com ponto e vírgula) ---------- */
+  var EXEMPLO_TEXTO = 'TREINO; A - Peito e Tríceps; Aquecer 5 min na esteira\nExercício; Séries; Repetições; Carga; Descanso; Observação; Bi-set\nSupino reto; 4; 10; 20kg; 60s; Descer devagar; sim\nCrucifixo; 3; 12; 8kg; 60s; ; \nPrancha; 3; 40s; ; 30s';
+  var INSTRUCOES_IA = 'Converta o treino que eu ditar para o formato abaixo, sem explicações e sem formatação extra (apenas o texto puro).\n\n' +
+    'Regras:\n' +
+    '- Colunas separadas por ponto e vírgula (;). Uma linha por exercício.\n' +
+    '- Primeira linha: TREINO; nome do treino; orientações gerais (opcional)\n' +
+    '- Segunda linha (cabeçalho): Exercício; Séries; Repetições; Carga; Descanso; Observação; Bi-set\n' +
+    '- Séries e Repetições: só números (repetições pode ser faixa, ex.: 8-12). Para exercício por tempo, escreva a unidade em Repetições (ex.: 40s ou 1min).\n' +
+    '- Carga: com unidade (ex.: 20kg). Se não houver, deixe vazio.\n' +
+    '- Descanso: ex.: 60s.\n' +
+    '- Bi-set: escreva "sim" se o exercício é feito junto com o exercício da linha seguinte; senão deixe vazio.\n' +
+    '- Campo sem informação fica vazio (mantenha os ; para não deslocar as colunas).\n\n' +
+    'Exemplo:\n' + EXEMPLO_TEXTO + '\n';
+
+  // texto -> { nome, descricao, exercicios[], avisos[] }
+  function interpretarTreinoTexto(texto) {
+    var linhas = String(texto || '').replace(/\r/g, '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+    var sep = /;/.test(texto) ? ';' : (/\t/.test(texto) ? '\t' : (/\|/.test(texto) ? '|' : ';'));
+    var cols = ['exercicio', 'series', 'repeticoes', 'carga', 'descanso', 'observacao', 'junto', 'metodo', 'video_url'];
+    var res = { nome: '', descricao: '', exercicios: [], avisos: [] }, treinos = 0;
+    function norm(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
+    var apelidos = { exercicio: 'exercicio', nome: 'exercicio', series: 'series', serie: 'series', repeticoes: 'repeticoes', reps: 'repeticoes', rep: 'repeticoes',
+      carga: 'carga', peso: 'carga', descanso: 'descanso', intervalo: 'descanso', observacao: 'observacao', obs: 'observacao', observacoes: 'observacao',
+      biset: 'junto', junto: 'junto', metodo: 'metodo', tecnica: 'metodo', video: 'video_url', link: 'video_url' };
+    linhas.forEach(function (linha) {
+      var c = linha.split(sep).map(function (x) { return x.trim(); });
+      var n0 = norm(c[0]);
+      if (n0 === 'treino') {
+        treinos++;
+        if (treinos === 1) { res.nome = c[1] || ''; res.descricao = c.slice(2).join(sep === ';' ? '; ' : ' ').trim(); }
+        return;
+      }
+      if (treinos > 1) return;                       // só o primeiro treino do texto
+      if (apelidos[n0] === 'exercicio' && c.length > 1 && c.slice(1).some(function (x) { return apelidos[norm(x)]; })) {
+        cols = c.map(function (x) { return apelidos[norm(x)] || ''; });   // cabeçalho define a ordem das colunas
+        return;
+      }
+      var o = {};
+      if (c.length === 1) {                           // linha sem separador: "Supino reto 4x10 20kg 60s"
+        o = interpretarLinhaLivre(c[0]);
+      } else {
+        c.forEach(function (v, i) { if (cols[i] && v) o[cols[i]] = v; });
+      }
+      if (!o.exercicio) return;
+      o.exercicio = o.exercicio.replace(/^[\s\-–•*]+|^\d+[.)]\s+/g, '').trim();
+      var m = /^(\d+)\s*[xX×]\s*(.+)$/.exec(o.series || '');                 // "4x10" na coluna de séries
+      if (m && !o.repeticoes) { o.series = m[1]; o.repeticoes = m[2]; }
+      m = /^(\d+(?:[.,]\d+)?)\s*(s|seg|segundos?|min|minutos?)$/i.exec(o.repeticoes || '');   // "40s" = por tempo
+      if (m) { o.tipo = 'tempo'; o.repeticoes = m[1] + (/^min/i.test(m[2]) ? 'min' : 's'); }
+      if (o.junto !== undefined) o.junto = /^(s|sim|x|1|true|verdadeiro|biset|bi-set|junto)$/i.test(String(o.junto).trim()) ? 'true' : '';
+      if (o.series) o.series = String(o.series).replace(/\D/g, '') || o.series;
+      res.exercicios.push(o);
+    });
+    if (treinos > 1) res.avisos.push('Havia mais de um treino no texto: usei só o primeiro.');
+    return res;
+  }
+  // "Supino reto 4x10 20kg 60s" -> {exercicio, series, repeticoes, carga, descanso}
+  function interpretarLinhaLivre(l) {
+    var o = {}, t = ' ' + l.trim() + ' ', m;
+    if ((m = t.match(/(\d+)\s*[xX×]\s*(\d+(?:\s*[-–]\s*\d+)?)/))) { o.series = m[1]; o.repeticoes = m[2].replace(/\s/g, ''); t = t.replace(m[0], ' '); }
+    if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*kg/i))) { o.carga = m[1].replace(',', '.') + ' kg'; t = t.replace(m[0], ' '); }
+    if ((m = t.match(/(\d+)\s*(seg|s|min)\b/i))) { o.descanso = m[1] + (m[2].toLowerCase() === 'min' ? ' min' : 's'); t = t.replace(m[0], ' '); }
+    o.exercicio = t.replace(/[\s,;:\-–]+$/, '').replace(/\s+/g, ' ').trim();
+    return o;
+  }
+  window.interpretarTreinoTexto = interpretarTreinoTexto;
+
   function montarEditor(el, cfg) {
     var treino = cfg.treino, bib = cfg.bib, alterado = false, modelo = !cfg.aluno;
     if (cfg.novo && cfg.aluno) {
@@ -575,7 +657,7 @@
         if (!box || !ms.length) return;
         box.innerHTML = '<div class="card"><label>Começar de um treino pronto (opcional)</label><select id="selModelo"><option value="">Em branco</option>' +
           ms.map(function (m, k) { return '<option value="' + k + '">' + esc((m.categoria ? m.categoria + ' · ' : '') + m.nome) + ' (' + m.exercicios.length + ' ex.)</option>'; }).join('') +
-          '</select><p class="sub peq">Carrega os exercícios aqui; depois é só ajustar para este aluno.</p></div>';
+          '</select></div>';
         $('#selModelo', el).onchange = function (e) {
           var m = ms[+e.target.value];
           if (!m) return;
@@ -609,17 +691,19 @@
             '<button type="button" class="btn btn-peq btn-fantasma" data-dup title="Duplicar">' + ic('copiar', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-perigo" data-del title="Remover">' + ic('lixo', 'p') + '</button></div></div>' +
           '<div class="campos">' +
-            '<div><label>Medida</label><select data-c="tipo"><option value="reps"' + (tipo === 'reps' ? ' selected' : '') + '>Repetições</option>' +
-              '<option value="tempo"' + (tipo === 'tempo' ? ' selected' : '') + '>Tempo</option></select></div>' +
             ['series', 'repeticoes', 'carga', 'descanso'].map(function (c) {
               var ph = { series: '4', repeticoes: '10-12 ou 40s', carga: '20 kg', descanso: '60s' }[c];
               return '<div><label>' + ROTULOS[c] + '</label><input data-c="' + c + '" value="' + esc(e[c]) + '" placeholder="' + ph + '" maxlength="60"></div>';
-            }).join('') +
-            '<div class="inteiro"><label class="check"><input type="checkbox" data-c="junto"' + (e.junto === true || e.junto === 'true' ? ' checked' : '') + '> Bi-set: fazer junto com o próximo exercício</label></div>' +
-            '<div style="grid-column:span 2"><label>Método / técnica</label><input data-c="metodo" value="' + esc(e.metodo) + '" placeholder="Drop-set, bi-set, rest-pause..." maxlength="200"></div>' +
-            '<div style="grid-column:span 2"><label>Vídeo (link)</label><input data-c="video_url" type="url" value="' + esc(e.video_url) + '" placeholder="https://youtube.com/..." maxlength="500"></div>' +
+            }).join('') + '</div>' +
+          '<details class="ex-mais"' + (e.junto === true || e.junto === 'true' || e.metodo || e.video_url || e.observacao ? ' open' : '') + '><summary>Mais opções</summary><div class="campos">' +
+            '<div><label>Medida</label><select data-c="tipo"><option value="reps"' + (tipo === 'reps' ? ' selected' : '') + '>Repetições</option>' +
+              '<option value="tempo"' + (tipo === 'tempo' ? ' selected' : '') + '>Tempo</option></select></div>' +
+            '<div style="align-self:end"><label class="check"><input type="checkbox" data-c="junto"' + (e.junto === true || e.junto === 'true' ? ' checked' : '') + '> Bi-set com o próximo</label></div>' +
+            '<div class="inteiro"><label>Método / técnica</label><input data-c="metodo" value="' + esc(e.metodo) + '" placeholder="Drop-set, rest-pause..." maxlength="200"></div>' +
+            '<div class="inteiro"><label>Vídeo (link)</label><input data-c="video_url" type="url" value="' + esc(e.video_url) + '" placeholder="https://youtube.com/..." maxlength="500"></div>' +
             '<div class="inteiro"><label>Observação</label><input data-c="observacao" value="' + esc(e.observacao) + '" placeholder="Dicas de execução, cadência..." maxlength="500"></div>' +
-          '</div></div>';
+          '</div></details>' +
+          '</div>';
       }
       function lerExercicios() {
         return $$('[data-ex]', el).map(function (box) {
@@ -647,16 +731,15 @@
             : '<div class="inteiro"><label class="check"><input type="checkbox" id="tAtivo" ' + (treino.ativo !== false ? 'checked' : '') + '> Visível para o aluno</label></div>' +
               '<div class="inteiro"><label>Aba no perfil do aluno (opcional)</label><input id="tAba" list="abaLista" maxlength="40" value="' + esc(treino.aba) + '" placeholder="Ex.: Periodização - Fase 1">' +
               '<datalist id="abaLista">' + (cfg.abas || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
-              '<p class="sub peq" style="margin:4px 0 0">Vazio = aparece em "Meu treino". Com um nome, o aluno ganha uma aba com esse nome.</p></div>') +
+              '</div>') +
           (modelo ? '<div class="inteiro"><label class="check"><input type="checkbox" id="tPublico" ' + (treino.publico ? 'checked' : '') + '> Mostrar na biblioteca dos alunos</label>' +
             '<p class="sub peq" style="margin:4px 0 0">Os alunos poderão escolher e fazer este treino quando quiserem (ex.: corrida, funcional, alongamento). ' +
             'Treino seu: só os seus alunos veem. Treino da academia (administrador): todos veem.</p></div>' : '') +
         '</div></div>' +
         '<div class="linha entre mb"><h2 style="margin:0">Exercícios (<span id="qtdEx">0</span>)</h2>' +
-          '<span class="sub peq">Comece a digitar para usar a biblioteca</span></div>' +
+          '<button type="button" class="btn btn-peq" id="btnTexto">' + ic('editar', 'p') + 'Colar texto</button></div>' +
         '<div id="exs"></div>' +
         '<button type="button" class="btn btn-bloco" id="btnAddEx">' + ic('mais', 'p') + 'Adicionar exercício</button>' +
-        '<button type="button" class="btn btn-bloco mt" id="btnTexto">' + ic('editar', 'p') + 'Escrever exercícios por texto</button>' +
         '<div class="btns mt" style="position:sticky;bottom:calc(var(--nav-h) + 10px);background:var(--bg);padding:10px 0;z-index:5">' +
           '<button class="btn btn-primario btn-grande cresce" id="btnSalvar">' + ic('check', 'p') + (modelo ? 'Salvar treino pronto' : 'Salvar treino') + '</button>' +
           '<a class="btn btn-grande" href="' + cfg.voltar + '">Cancelar</a></div></div>';
@@ -752,30 +835,33 @@
         alterado = true;
         pintarExercicios(lista);
       });
-      // "Supino reto 4x10 20kg 60s" -> {exercicio, series, repeticoes, carga, descanso}
-      function interpretarLinha(l) {
-        var o = {}, t = ' ' + l.trim() + ' ', m;
-        if ((m = t.match(/(\d+)\s*[xX×]\s*(\d+(?:\s*[-–]\s*\d+)?)/))) { o.series = m[1]; o.repeticoes = m[2].replace(/\s/g, ''); t = t.replace(m[0], ' '); }
-        if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*kg/i))) { o.carga = m[1].replace(',', '.') + ' kg'; t = t.replace(m[0], ' '); }
-        if ((m = t.match(/(\d+)\s*(seg|s|min)\b/i))) { o.descanso = m[1] + (m[2].toLowerCase() === 'min' ? ' min' : 's'); t = t.replace(m[0], ' '); }
-        o.exercicio = t.replace(/^[\s\-–•*\d.)]+(?=[A-Za-zÀ-ú])/, '').replace(/[\s,;:\-–]+$/, '').replace(/\s+/g, ' ').trim();
-        return o;
-      }
       $('#btnTexto', el).onclick = function () {
         U.modal({
-          titulo: 'Escrever exercícios por texto',
-          html: '<form><p class="sub peq">Um exercício por linha. Séries x repetições, carga e descanso são opcionais, em qualquer ordem. Ex.:</p>' +
-            '<p class="sub peq"><i>Supino reto 4x10 20kg 60s<br>Crucifixo 3x12<br>Prancha</i></p>' +
-            '<textarea name="texto" rows="8" placeholder="Supino reto 4x10 20kg 60s"></textarea></form>',
-          botoes: [{ texto: 'Cancelar' }, { texto: 'Adicionar', classe: 'btn-primario', acao: function (f) {
-            var linhas = (U.valoresForm(f).texto || '').split(/\n/).map(interpretarLinha).filter(function (x) { return x.exercicio; });
-            if (!linhas.length) { U.toast('Escreva pelo menos um exercício.', 'erro'); return false; }
-            var lista = lerExercicios().filter(function (x) { return x.exercicio; });
+          titulo: 'Colar treino em texto',
+          html: '<form><p class="sub peq">Cole o texto padrão (colunas separadas por <b>;</b>). O treino é preenchido sozinho; depois é só conferir.</p>' +
+            '<textarea name="texto" rows="9" placeholder="' + esc(EXEMPLO_TEXTO) + '" style="font-family:ui-monospace,Menlo,monospace;font-size:.82rem"></textarea>' +
+            '<label class="check-linha mt"><input type="checkbox" name="substituir" checked><span>Apagar os exercícios que já estão na tela</span></label>' +
+            '<button type="button" class="btn btn-peq btn-fantasma mt" id="btnCopiarIA">' + ic('copiar', 'p') + 'Copiar instruções para a IA</button></form>',
+          botoes: [{ texto: 'Cancelar' }, { texto: 'Preencher treino', classe: 'btn-primario', acao: function (f) {
+            var v = U.valoresForm(f);
+            var r = interpretarTreinoTexto(v.texto || '');
+            if (!r.exercicios.length) { U.toast('Não encontrei nenhum exercício no texto.', 'erro'); return false; }
+            var atuais = lerExercicios().filter(function (x) { return x.exercicio; });
+            var lista = v.substituir ? r.exercicios : atuais.concat(r.exercicios);
+            if (r.nome && !$('#tNome', el).value.trim()) $('#tNome', el).value = r.nome;
+            if (r.descricao && !$('#tDesc', el).value.trim()) $('#tDesc', el).value = r.descricao;
             alterado = true;
-            pintarExercicios(lista.concat(linhas));
-            U.toast(linhas.length + ' exercício(s) adicionado(s). Confira e ajuste se precisar.', 'ok');
+            pintarExercicios(lista);
+            U.toast(r.exercicios.length + ' exercício(s) preenchido(s). Confira e ajuste.' + (r.avisos.length ? ' ' + r.avisos.join(' ') : ''), 'ok', 6000);
           } }]
         });
+        setTimeout(function () {
+          var b = document.getElementById('btnCopiarIA');
+          if (b) b.onclick = function () {
+            (navigator.clipboard ? navigator.clipboard.writeText(INSTRUCOES_IA) : Promise.reject()).then(function () { U.toast('Instruções copiadas. Cole na sua IA.', 'ok'); })
+              .catch(function () { U.toast('Não consegui copiar automaticamente.', 'erro'); });
+          };
+        }, 50);
       };
       $('#btnAddEx', el).onclick = function () {
         var lista = lerExercicios();

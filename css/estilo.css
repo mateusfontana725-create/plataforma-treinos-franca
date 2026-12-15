@@ -459,3 +459,12 @@ html[data-tema="claro"] .modal-fundo { background: rgba(20, 28, 48, .45); }
 .cores { display: flex; flex-wrap: wrap; gap: 10px; }
 .cor-bolinha { width: 38px; height: 38px; border-radius: 50%; border: 3px solid var(--card); box-shadow: 0 0 0 2px var(--borda); cursor: pointer; padding: 0; }
 .cor-bolinha:hover { box-shadow: 0 0 0 2px var(--texto-2); }
+
+.modal-rodape.menu-vertical { flex-direction: column; align-items: stretch; margin-top: 4px; }
+.modal-rodape.menu-vertical .btn { justify-content: flex-start; width: 100%; }
+
+.ex-mais { margin-top: 10px; }
+.ex-mais > summary { cursor: pointer; color: var(--texto-2); font-size: .88rem; font-weight: 600; list-style: none; padding: 6px 0; }
+.ex-mais > summary::before { content: '+ '; }
+.ex-mais[open] > summary::before { content: '– '; }
+.ex-mais > summary::-webkit-details-marker { display: none; }

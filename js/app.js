@@ -130,7 +130,7 @@
         '<div class="modal-cab"><h2>' + esc(o.titulo || '') + '</h2>' +
         '<button class="btn-icone" data-fechar type="button" aria-label="Fechar">' + ic('x') + '</button></div>' +
         '<div class="modal-corpo">' + (o.html || '') + '</div>' +
-        '<div class="modal-rodape">' + botoes.map(function (b, i) {
+        '<div class="modal-rodape' + (o.menu ? ' menu-vertical' : '') + '">' + botoes.map(function (b, i) {
           return '<button type="button" class="btn ' + (b.classe || '') + '" data-i="' + i + '">' + b.texto + '</button>';
         }).join('') + '</div><div class="modal-erro"></div></div>';
       function fechar(v) { fundo.remove(); document.removeEventListener('keydown', tecla); resolve(v); }
@@ -163,6 +163,16 @@
       var foco = $('input, textarea, select', fundo);
       if (foco && window.innerWidth > 700) foco.focus();
       if (o.aoAbrir) o.aoAbrir(fundo);
+    });
+  }
+  // Menu de ações (lista de botões). Resolve com o "valor" do item escolhido, ou null.
+  // itens: [{ texto, icone, perigo, valor }]
+  function menu(titulo, itens) {
+    return modal({
+      titulo: titulo, menu: true,
+      botoes: itens.map(function (i) {
+        return { texto: (i.icone ? ic(i.icone, 'p') : '') + i.texto, classe: i.perigo ? 'btn-perigo' : '', valor: i.valor };
+      })
     });
   }
   // Pergunta de confirmação no estilo do app (substitui o confirm() nativo do navegador).
@@ -673,7 +683,7 @@
     dataBR: dataBR, horaBR: horaBR, dataHoraBR: dataHoraBR, chaveDia: chaveDia, relativo: relativo,
     inicioDoDia: inicioDoDia, inicioDaSemana: inicioDaSemana, diasEntre: diasEntre,
     duracaoMin: duracaoMin, duracaoTxt: duracaoTxt, letraTreino: letraTreino, whatsLink: whatsLink, urlBase: urlBase, linkApp: linkApp, ehLinkPreview: ehLinkPreview,
-    toast: toast, erro: erro, modal: modal, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
+    toast: toast, erro: erro, modal: modal, menu: menu, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
     montarChat: montarChat, bip: bip, recontar: recontar
   };
   window.App = { ehEquipe: ehEquipe, iniciar: iniciar, recarregarConfig: recarregarConfig, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };
