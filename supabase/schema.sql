@@ -1229,3 +1229,27 @@ where m.nome = 'Circuito funcional - 20 minutos' and m.dono_id is null and m.pub
 -- ---------------------------------------------------------------------
 alter table public.treino_exercicios add column if not exists tipo  text    not null default '';     -- 'reps', 'tempo' ou '' (deduz do texto)
 alter table public.treino_exercicios add column if not exists junto boolean not null default false;  -- feito junto com o exercício seguinte (bi-set)
+
+-- ---------------------------------------------------------------------
+-- TESTES FÍSICOS (flexão, 2400m, Cooper, saltos...): o aluno registra e atualiza os próprios resultados
+-- valor: repetições | segundos (tempo) | metros | centímetros, conforme o tipo
+-- ---------------------------------------------------------------------
+create table if not exists public.testes_fisicos (
+  id          uuid primary key default gen_random_uuid(),
+  aluno_id    uuid not null references public.perfis (id) on delete cascade,
+  teste       text not null,
+  tipo        text not null default 'reps' check (tipo in ('reps','tempo','metros','cm')),
+  valor       numeric(12,2) not null,
+  data        date not null default current_date,
+  observacoes text not null default '',
+  criado_em   timestamptz not null default now()
+);
+create index if not exists testes_fisicos_aluno_idx on public.testes_fisicos (aluno_id, teste, data desc);
+alter table public.testes_fisicos enable row level security;
+drop policy if exists testes_equipe on public.testes_fisicos;
+drop policy if exists testes_aluno on public.testes_fisicos;
+create policy testes_equipe on public.testes_fisicos for all
+  using (public.gerencia_aluno(aluno_id)) with check (public.gerencia_aluno(aluno_id));
+create policy testes_aluno on public.testes_fisicos for all
+  using (aluno_id = auth.uid()) with check (aluno_id = auth.uid());
+grant select, insert, update, delete on public.testes_fisicos to authenticated;

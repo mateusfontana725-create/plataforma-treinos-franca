@@ -599,26 +599,9 @@
    * ================================================================ */
   App.rota('/avaliacoes', function (el) {
     var p = eu();
-    return API.listarAvaliacoes(p.id).then(function (lista) {
-      var pesos = lista.filter(function (a) { return a.peso; }).slice().reverse();
-      var grafico = '';
-      if (pesos.length >= 2) {
-        var min = Math.min.apply(null, pesos.map(function (a) { return a.peso; })), max = Math.max.apply(null, pesos.map(function (a) { return a.peso; }));
-        var W = 600, H = 140, pad = 18, faixa = (max - min) || 1;
-        var pts = pesos.map(function (a, i) {
-          return [pad + i * (W - 2 * pad) / (pesos.length - 1), H - pad - (a.peso - min) / faixa * (H - 2 * pad)];
-        });
-        grafico = '<div class="card"><div class="card-titulo"><h3>Peso</h3><span class="sub peq">' + String(pesos[0].peso).replace('.', ',') + ' → <b style="color:var(--texto)">' +
-          String(pesos[pesos.length - 1].peso).replace('.', ',') + ' kg</b></span></div>' +
-          '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto" role="img" aria-label="Gráfico de peso">' +
-          '<polyline fill="none" stroke="var(--acento)" stroke-width="3" stroke-linejoin="round" points="' + pts.map(function (q) { return q.join(','); }).join(' ') + '"/>' +
-          pts.map(function (q, i) {
-            return '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="5" fill="var(--acento)"><title>' + U.dataBR(pesos[i].data) + ': ' + pesos[i].peso + ' kg</title></circle>';
-          }).join('') + '</svg></div>';
-      }
-      el.innerHTML = '<div class="pagina"><h1>Minha evolução</h1><p class="sub mb">Avaliações físicas feitas pelo professor.</p>' +
-        window.Comunidade.abasEvolucao('/avaliacoes') + grafico + window.tabelaAvaliacoes(lista, false) + '</div>';
-    });
+    el.innerHTML = '<div class="pagina"><h1>Minha evolução</h1><p class="sub mb">Seus testes físicos: registre o recorde de cada teste e atualize sempre que melhorar.</p>' +
+      window.Comunidade.abasEvolucao('/avaliacoes') + '<div id="testesBox"><div class="spinner"></div></div></div>';
+    return window.Comunidade.montarTestes(el.querySelector('#testesBox'), p.id);
   }, AL);
 
   /* ================================================================

@@ -46,6 +46,14 @@
     var n = Number(String(v).replace(',', '.'));
     return isFinite(n) ? n : null;
   }
+  function limparTeste(t) {
+    var nome = String(t.teste || '').trim().slice(0, 80);
+    var v = numOuNulo(t.valor);
+    if (!nome) throw new Error('Escolha ou escreva o nome do teste.');
+    if (v === null || v < 0) throw new Error('Informe o resultado do teste.');
+    return { teste: nome, tipo: ['reps', 'tempo', 'metros', 'cm'].indexOf(t.tipo) >= 0 ? t.tipo : 'reps', valor: v,
+      data: t.data || new Date().toISOString().slice(0, 10), observacoes: String(t.observacoes || '').slice(0, 500) };
+  }
   function limparAvaliacao(a) {
     var o = {};
     CAMPOS_AV.forEach(function (c) {
@@ -325,6 +333,20 @@
       },
       excluirAvaliacao: function (id) {
         return sb.from('avaliacoes').delete().eq('id', id).then(ok);
+      },
+
+      /* ---- Testes físicos ---- */
+      listarTestes: function (alunoId) {
+        return sb.from('testes_fisicos').select('*').eq('aluno_id', alunoId).order('data', { ascending: false }).order('criado_em', { ascending: false }).then(ok);
+      },
+      salvarTeste: function (t) {
+        var d = limparTeste(t);
+        if (t.id) return sb.from('testes_fisicos').update(d).eq('id', t.id).then(ok);
+        d.aluno_id = t.aluno_id;
+        return sb.from('testes_fisicos').insert(d).then(ok);
+      },
+      excluirTeste: function (id) {
+        return sb.from('testes_fisicos').delete().eq('id', id).then(ok);
       },
 
       /* ---- Notificações ---- */
@@ -894,7 +916,7 @@
           db.perfis = db.perfis.filter(function (p) { return p.id !== id; });
           db.treinos = db.treinos.filter(function (t) { return t.aluno_id !== id; });
           db.treino_exercicios = db.treino_exercicios.filter(function (e) { return treinos.indexOf(e.treino_id) < 0; });
-          ['sessoes', 'mensagens', 'avaliacoes', 'grupo_membros', 'registros_carga', 'atividades'].forEach(function (t) { db[t] = (db[t] || []).filter(function (r) { return r.aluno_id !== id; }); });
+          ['sessoes', 'mensagens', 'avaliacoes', 'testes_fisicos', 'grupo_membros', 'registros_carga', 'atividades'].forEach(function (t) { db[t] = (db[t] || []).filter(function (r) { return r.aluno_id !== id; }); });
           db.notificacoes = db.notificacoes.filter(function (n) { return n.aluno_id !== id && n.destinatario_id !== id; });
           delete db.senhas[id];
         }, true);
@@ -1139,6 +1161,30 @@
       excluirAvaliacao: function (id) {
         return exec(function (db) {
           db.avaliacoes = db.avaliacoes.filter(function (x) { return x.id !== id || !gerencia(x.aluno_id); });
+        }, true);
+      },
+
+      listarTestes: function (alunoId) {
+        return exec(function (db) {
+          if (!podeVerAluno(alunoId)) return [];
+          return (db.testes_fisicos || []).filter(function (t) { return t.aluno_id === alunoId; })
+            .sort(function (a, b) { return b.data.localeCompare(a.data) || b.criado_em.localeCompare(a.criado_em); });
+        });
+      },
+      salvarTeste: function (t) {
+        return exec(function (db) {
+          db.testes_fisicos = db.testes_fisicos || [];
+          var reg = t.id && db.testes_fisicos.filter(function (x) { return x.id === t.id; })[0];
+          var alunoId = reg ? reg.aluno_id : t.aluno_id;
+          if (!podeVerAluno(alunoId)) throw new Error('Sem permissão.');
+          var d = limparTeste(t);
+          if (!reg) { reg = { id: uuid(), aluno_id: alunoId, criado_em: agoraISO() }; db.testes_fisicos.push(reg); }
+          Object.assign(reg, d);
+        }, true);
+      },
+      excluirTeste: function (id) {
+        return exec(function (db) {
+          db.testes_fisicos = (db.testes_fisicos || []).filter(function (x) { return x.id !== id || !podeVerAluno(x.aluno_id); });
         }, true);
       },
 

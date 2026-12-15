@@ -911,7 +911,9 @@
 
   function abaAvaliacoes(el, aluno) {
     return API.listarAvaliacoes(aluno.id).then(function (lista) {
-      el.innerHTML = '<div class="btns mb"><button class="btn btn-primario" id="btnNovaAv">' + ic('mais', 'p') + 'Nova avaliação</button></div>' + tabelaAvaliacoes(lista, true);
+      el.innerHTML = '<h2 class="mt0">Testes físicos</h2><div id="testesBox"></div>' +
+        '<h2>Medidas do corpo</h2><div class="btns mb"><button class="btn btn-primario" id="btnNovaAv">' + ic('mais', 'p') + 'Nova avaliação</button></div>' + tabelaAvaliacoes(lista, true);
+      window.Comunidade.montarTestes(el.querySelector('#testesBox'), aluno.id);
       var porId = {};
       lista.forEach(function (a) { porId[a.id] = a; });
       function editar(a) {

@@ -139,7 +139,7 @@
   }
 
   function abasEvolucao(atual) {
-    return '<div class="abas">' + [['/cargas', 'Cargas e recordes', 'trofeu'], ['/avaliacoes', 'Corpo (avaliações)', 'regua']].map(function (a) {
+    return '<div class="abas">' + [['/cargas', 'Cargas e recordes', 'trofeu'], ['/avaliacoes', 'Testes físicos', 'regua']].map(function (a) {
       return '<a class="aba ' + (a[0] === atual ? 'ativa' : '') + '" href="#' + a[0] + '">' + ic(a[2], 'p') + a[1] + '</a>';
     }).join('') + '</div>';
   }
@@ -363,5 +363,151 @@
     });
   }
 
-  window.Comunidade = { agruparCargas: agruparCargas, mapaCargas: mapaCargas, montarCargas: montarCargas, abasEvolucao: abasEvolucao };
+
+  /* ================================================================
+   * Testes físicos: o aluno registra e atualiza o resultado de cada teste
+   * ================================================================ */
+  // [nome, tipo, melhor] — melhor: 'max' (maior vence) ou 'min' (menor vence, como tempos de corrida)
+  var TESTES = [
+    ['100m corrida', 'tempo', 'min'], ['400m corrida', 'tempo', 'min'], ['800m corrida', 'tempo', 'min'], ['1600m corrida', 'tempo', 'min'],
+    ['2400m corrida', 'tempo', 'min'], ['3000m corrida', 'tempo', 'min'], ['5 km', 'tempo', 'min'], ['10 km', 'tempo', 'min'],
+    ['Cooper (12 min)', 'metros', 'max'], ['Flexão de braço', 'reps', 'max'], ['Abdominal remador', 'reps', 'max'], ['Abdominal (1 min)', 'reps', 'max'],
+    ['Barra fixa', 'reps', 'max'], ['Prancha', 'tempo', 'max'], ['Salto horizontal', 'cm', 'max'], ['Salto vertical', 'cm', 'max'],
+    ['Sentar e alcançar', 'cm', 'max']
+  ];
+  var TIPOS = { reps: 'Repetições', tempo: 'Tempo', metros: 'Distância (m)', cm: 'Altura/distância (cm)' };
+  function infoTeste(nome, tipo) {
+    var k = chave(nome), c = TESTES.filter(function (t) { return chave(t[0]) === k; })[0];
+    return { tipo: c ? c[1] : tipo, melhor: c ? c[2] : (tipo === 'tempo' ? 'min' : 'max') };
+  }
+  function fmtTempo(seg) {
+    seg = Number(seg);
+    if (seg < 60) return String(Math.round(seg * 100) / 100).replace('.', ',') + 's';
+    var h = Math.floor(seg / 3600), m = Math.floor((seg % 3600) / 60), x = Math.round((seg % 60) * 10) / 10;
+    var xs = (x < 10 ? '0' : '') + String(x).replace('.', ',');
+    return h ? h + ':' + (m < 10 ? '0' : '') + m + ':' + xs : m + ':' + xs;
+  }
+  function fmtValor(v, tipo) {
+    var n = Number(v);
+    if (tipo === 'tempo') return fmtTempo(n);
+    var t = String(Math.round(n * 100) / 100).replace('.', ',');
+    return t + (tipo === 'reps' ? ' reps' : tipo === 'metros' ? ' m' : ' cm');
+  }
+  // "8:30" -> 510 | "1:02:10" -> 3730 | "13,5" -> 13,5 (segundos)
+  function lerValor(txt, tipo) {
+    txt = String(txt || '').trim().replace(',', '.');
+    if (!txt) return null;
+    if (tipo === 'tempo' && txt.indexOf(':') >= 0) {
+      var p = txt.split(':').map(Number);
+      if (p.some(function (n) { return !isFinite(n) || n < 0; }) || p.length > 3) return null;
+      return p.reduce(function (a, n) { return a * 60 + n; }, 0);
+    }
+    var n = Number(txt);
+    return isFinite(n) && n >= 0 ? n : null;
+  }
+  function valorParaCampo(v, tipo) {
+    if (v === null || v === undefined || v === '') return '';
+    if (tipo !== 'tempo') return String(v).replace('.', ',');
+    var n = Number(v);
+    if (n < 60) return String(n).replace('.', ',');
+    var h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), x = Math.round((n % 60) * 10) / 10;
+    return (h ? h + ':' + (m < 10 ? '0' : '') + m : m) + ':' + (x < 10 ? '0' : '') + String(x).replace('.', ',');
+  }
+
+  function montarTestes(el, alunoId) {
+    return API.listarTestes(alunoId).then(function (lista) {
+      var grupos = {}, ordem = [];
+      lista.forEach(function (t) {
+        var k = chave(t.teste);
+        if (!grupos[k]) { grupos[k] = { nome: t.teste, tipo: t.tipo, regs: [] }; ordem.push(k); }
+        grupos[k].regs.push(t);
+      });
+      var porId = {}; lista.forEach(function (t) { porId[t.id] = t; });
+
+      function desenhar() {
+        el.innerHTML = '<div class="btns mb"><button class="btn btn-primario" id="btnNovoTeste">' + ic('mais', 'p') + 'Registrar resultado</button></div>' +
+          (ordem.length ? ordem.map(function (k) {
+            var g = grupos[k], inf = infoTeste(g.nome, g.tipo);
+            var melhor = g.regs.reduce(function (b, r) { return !b || (inf.melhor === 'min' ? r.valor < b.valor : r.valor > b.valor) ? r : b; }, null);
+            var ult = g.regs[0], ant = g.regs[1], dif = '';
+            if (ant) {
+              var d = Math.round((ult.valor - ant.valor) * 100) / 100;
+              if (d) {
+                var bom = inf.melhor === 'min' ? d < 0 : d > 0;
+                dif = ' <span class="' + (bom ? 'dif-menos' : 'dif-mais') + '">' + (d > 0 ? '+' : '−') + fmtValor(Math.abs(d), g.tipo).replace(' reps', '') + '</span>';
+              }
+            }
+            return '<div class="card"><div class="card-titulo"><h3>' + esc(g.nome) + '</h3>' +
+              '<button class="btn btn-peq" data-novo="' + esc(g.nome) + '" data-tipo="' + g.tipo + '">' + ic('mais', 'p') + 'Atualizar</button></div>' +
+              '<div class="linha" style="gap:18px;margin-bottom:8px"><div><div class="sub peq">Último</div><b style="font-size:1.4rem">' + fmtValor(ult.valor, g.tipo) + '</b>' + dif + '</div>' +
+              '<div><div class="sub peq">' + ic('trofeu', 'p') + 'Melhor</div><b style="font-size:1.4rem;color:var(--acento)">' + fmtValor(melhor.valor, g.tipo) + '</b></div></div>' +
+              '<div class="tabela-wrap"><table><tbody>' + g.regs.map(function (r) {
+                return '<tr><td>' + U.dataBR(r.data) + (r.observacoes ? '<div class="sub peq" style="white-space:normal">' + esc(r.observacoes) + '</div>' : '') + '</td>' +
+                  '<td class="num"><b>' + fmtValor(r.valor, r.tipo) + '</b>' + (r.id === melhor.id ? ' ' + ic('trofeu', 'p') : '') + '</td>' +
+                  '<td><button class="btn btn-peq btn-fantasma" data-ed="' + r.id + '" aria-label="Editar">' + ic('editar', 'p') + '</button></td></tr>';
+              }).join('') + '</tbody></table></div></div>';
+          }).join('') : '<div class="card">' + U.vazio('regua', 'Nenhum teste registrado ainda. Toque em "Registrar resultado" (ex.: flexão 60 reps, 2400m em 8:30).') + '</div>');
+        $('#btnNovoTeste', el).onclick = function () { editar(); };
+        $$('[data-novo]', el).forEach(function (b) { b.onclick = function () { editar({ teste: b.dataset.novo, tipo: b.dataset.tipo }); }; });
+        $$('[data-ed]', el).forEach(function (b) { b.onclick = function () { editar(porId[b.dataset.ed]); }; });
+      }
+
+      function editar(t) {
+        t = t || {};
+        var novo = !t.id, hoje = new Date().toISOString().slice(0, 10);
+        var conhecido = t.teste && TESTES.some(function (x) { return chave(x[0]) === chave(t.teste); });
+        var nomes = TESTES.map(function (x) { return x[0]; });
+        ordem.forEach(function (k) { if (nomes.map(chave).indexOf(k) < 0) nomes.push(grupos[k].nome); });
+        return U.modal({
+          titulo: novo ? 'Registrar resultado' : 'Editar resultado',
+          html: '<form class="campos">' +
+            '<div class="inteiro"><label>Teste</label><input name="teste" id="tsNome" list="tsLista" maxlength="80" value="' + esc(t.teste || '') + '" placeholder="Ex.: Flexão de braço, 2400m corrida..." autocomplete="off"><datalist id="tsLista">' +
+              nomes.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist></div>' +
+            '<div class="inteiro" id="tsTipoBox"' + (conhecido || t.tipo ? ' hidden' : '') + '><label>Como esse teste é medido?</label><select name="tipo" id="tsTipo">' +
+              Object.keys(TIPOS).map(function (k) { return '<option value="' + k + '"' + (k === (t.tipo || 'reps') ? ' selected' : '') + '>' + TIPOS[k] + '</option>'; }).join('') + '</select></div>' +
+            '<div><label id="tsRotulo">Resultado</label><input name="valor" id="tsValor" inputmode="decimal" value="' + esc(novo ? '' : valorParaCampo(t.valor, t.tipo)) + '" autocomplete="off"></div>' +
+            '<div><label>Data</label><input type="date" name="data" value="' + esc(t.data || hoje) + '"></div>' +
+            '<div class="inteiro"><p class="sub peq" id="tsDica" style="margin:0"></p></div>' +
+            '<div class="inteiro"><label>Observação (opcional)</label><input name="observacoes" maxlength="500" value="' + esc(t.observacoes || '') + '" placeholder="Ex.: pista de atletismo, vento a favor..."></div></form>',
+          botoes: [
+            !novo ? { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
+              return U.confirmar('Excluir resultado', 'Excluir este resultado de <b>' + esc(t.teste) + '</b> (' + fmtValor(t.valor, t.tipo) + ')?', 'Excluir', true).then(function (ok) {
+                if (!ok) return false;
+                return API.excluirTeste(t.id);
+              });
+            } } : null,
+            { texto: 'Cancelar', valor: null },
+            { texto: 'Salvar', classe: 'btn-primario', acao: function (f) {
+              var v = U.valoresForm(f), tipo = infoTeste(v.teste || '', v.tipo || 'reps').tipo;
+              if (!String(v.teste || '').trim()) { U.toast('Escolha ou escreva o nome do teste.', 'erro'); return false; }
+              var num = lerValor(v.valor, tipo);
+              if (num === null) { U.toast(tipo === 'tempo' ? 'Resultado inválido. Use 8:30 (min:seg) ou segundos.' : 'Resultado inválido. Use só números.', 'erro'); return false; }
+              return API.salvarTeste({ id: t.id, aluno_id: alunoId, teste: v.teste, tipo: tipo, valor: num, data: v.data, observacoes: v.observacoes });
+            } }
+          ].filter(Boolean)
+        }).then(function (r) { if (r) return montarTestes(el, alunoId); });
+        // (os ajustes de rótulo/dica são ligados logo abaixo, depois que o modal abre)
+      }
+      desenhar();
+
+      // Ajusta rótulo/dica conforme o teste escolhido (delegado no documento, pois o modal é criado depois).
+      if (!el._testesLigado) {
+        el._testesLigado = true;
+        function ajustar() {
+          var n = document.getElementById('tsNome'); if (!n) return;
+          var box = document.getElementById('tsTipoBox'), sel = document.getElementById('tsTipo');
+          var conhecido = TESTES.some(function (x) { return chave(x[0]) === chave(n.value); });
+          var tipo = conhecido ? infoTeste(n.value).tipo : sel.value;
+          if (box) box.hidden = conhecido;
+          document.getElementById('tsRotulo').textContent = { reps: 'Repetições', tempo: 'Tempo', metros: 'Distância (metros)', cm: 'Centímetros' }[tipo];
+          document.getElementById('tsDica').textContent = tipo === 'tempo' ? 'Digite minutos:segundos (ex.: 8:30). Para tempos curtos, só os segundos (ex.: 13,5).' : '';
+        }
+        document.addEventListener('input', function (e) { if (e.target && (e.target.id === 'tsNome' || e.target.id === 'tsTipo')) ajustar(); });
+        document.addEventListener('change', function (e) { if (e.target && (e.target.id === 'tsNome' || e.target.id === 'tsTipo')) ajustar(); });
+        new MutationObserver(ajustar).observe(document.body, { childList: true });
+      }
+    });
+  }
+
+  window.Comunidade = { montarTestes: montarTestes, agruparCargas: agruparCargas, mapaCargas: mapaCargas, montarCargas: montarCargas, abasEvolucao: abasEvolucao };
 })();
