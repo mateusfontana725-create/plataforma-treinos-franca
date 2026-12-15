@@ -585,12 +585,65 @@
   /* ================================================================
    * Início
    * ================================================================ */
+
+  /* ================================================================
+   * Tema: claro/escuro (cada pessoa) e cor de destaque (definida pelo administrador)
+   * ================================================================ */
+  var Tema = (function () {
+    var corAtual = '';
+    function pref() { try { return localStorage.getItem('tf_tema') || 'escuro'; } catch (e) { return 'escuro'; } }
+    function efetivo() {
+      var t = pref();
+      if (t === 'auto') t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro';
+      return t;
+    }
+    function rgb(hex) {
+      var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+      if (!m) return null;
+      var n = parseInt(m[1], 16); return [n >> 16 & 255, n >> 8 & 255, n & 255];
+    }
+    function mix(a, b, t) { return a.map(function (v, i) { return Math.round(v + (b[i] - v) * t); }); }
+    function css(c) { return 'rgb(' + c.join(',') + ')'; }
+    function lum(c) { return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; }
+    // recalcula todas as variáveis que dependem da cor e do tema
+    function pintar() {
+      var el = document.documentElement, claro = efetivo() === 'claro', c = rgb(corAtual);
+      el.setAttribute('data-tema', claro ? 'claro' : 'escuro');
+      ['--acento', '--acento-2', '--acento-t', '--acento-txt', '--acento-bg', '--acento-glow'].forEach(function (v) { el.style.removeProperty(v); });
+      if (c) {
+        var claroC = mix(c, [255, 255, 255], .35), escuroC = mix(c, [0, 0, 0], .35);
+        el.style.setProperty('--acento', css(c));
+        el.style.setProperty('--acento-2', css(claroC));
+        el.style.setProperty('--acento-txt', lum(c) > .55 ? '#16181d' : '#ffffff');
+        el.style.setProperty('--acento-bg', 'rgba(' + c.join(',') + ',.13)');
+        el.style.setProperty('--acento-t', css(claro ? (lum(c) > .45 ? escuroC : c) : claroC));
+        el.style.setProperty('--acento-glow', css(claro ? mix(c, [255, 255, 255], .82) : mix(c, [13, 15, 19], .84)));
+      } else if (claro) {
+        el.style.setProperty('--acento-t', '#c2540a');
+      }
+      var meta = document.querySelector('meta[name=theme-color]');
+      if (meta) meta.setAttribute('content', claro ? '#ffffff' : '#0d0f13');
+    }
+    function definir(t) {
+      try { localStorage.setItem('tf_tema', t); } catch (e) { /* ignora */ }
+      pintar();
+    }
+    function definirCor(hex) { corAtual = rgb(hex) ? hex : ''; pintar(); }
+    if (window.matchMedia) {
+      var mq = matchMedia('(prefers-color-scheme: light)');
+      (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(function () { if (pref() === 'auto') pintar(); });
+    }
+    return { pref: pref, definir: definir, definirCor: definirCor, pintar: pintar, cor: function () { return corAtual; } };
+  })();
+  window.Tema = Tema;
+
   // Configurações editáveis pelo app (tabela config_publica) sobrepõem as de js/config.js.
   var MAPA_CONFIG = { nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR', link_app: 'LINK_APP' };
   var PADRAO_CONFIG = {};
   Object.keys(MAPA_CONFIG).forEach(function (k) { PADRAO_CONFIG[k] = CFG[MAPA_CONFIG[k]] || ''; });
   function aplicarConfig(o) {
     o = o || {};
+    Tema.definirCor(o.cor_acento);
     Object.keys(MAPA_CONFIG).forEach(function (k) {
       var v = String(o[k] || '').trim();
       CFG[MAPA_CONFIG[k]] = v || PADRAO_CONFIG[k];

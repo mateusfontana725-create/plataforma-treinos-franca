@@ -1391,6 +1391,12 @@
             '<div><label>WhatsApp do professor</label><input name="whatsapp_professor" inputmode="tel" maxlength="30" value="' + esc(pub.whatsapp_professor || '') + '" placeholder="(16) 99999-9999"></div>' +
             '<div class="inteiro"><label>Link oficial do app (vai nas mensagens de acesso)</label><input name="link_app" type="url" maxlength="200" value="' + esc(pub.link_app || '') + '" placeholder="https://seu-app.vercel.app/"></div>' +
             '<div class="inteiro btns mt"><button class="btn btn-primario" type="submit">Salvar</button></div></form></div>' +
+        '<div class="card"><h3>Cores do aplicativo</h3><p class="sub">A cor de destaque (botões, links, barras) vale para todos. Cada pessoa escolhe sozinha o tema claro ou escuro em <b>Perfil → Aparência</b>.</p>' +
+          '<div class="cores" id="coresPre">' + [['#ff7a1a', 'Laranja'], ['#ef4444', 'Vermelho'], ['#ec4899', 'Rosa'], ['#a855f7', 'Roxo'], ['#3b82f6', 'Azul'], ['#06b6d4', 'Ciano'], ['#10b981', 'Verde'], ['#eab308', 'Amarelo']].map(function (c) {
+            return '<button type="button" class="cor-bolinha" data-cor="' + c[0] + '" title="' + c[1] + '" aria-label="' + c[1] + '" style="background:' + c[0] + '"></button>';
+          }).join('') + '</div>' +
+          '<div class="linha mt"><label style="margin:0">Outra cor</label><input type="color" id="corLivre" value="' + esc(pub.cor_acento || '#ff7a1a') + '" style="width:56px;height:38px;padding:2px">' +
+          '<button class="btn" id="btnCorPadrao">Voltar ao padrão</button></div></div>' +
         '<div class="card"><h3>Meu perfil</h3><p class="sub">Seu nome, telefone e senha de acesso.</p><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
         '<div class="card"><h3>Link da plataforma</h3><p class="sub">É o mesmo link para você e para os alunos. Cada um vê só o que pode.</p>' +
           (U.ehLinkPreview(U.linkApp()) ? '<div class="msg msg-aviso">Este é um link de <b>teste</b> da Vercel (pede login na Vercel). Preencha o <b>link oficial</b> acima.</div>' : '') +
@@ -1423,6 +1429,14 @@
           return App.recarregarConfig();
         }).then(function () { U.toast('Salvo! Já aparece para todos.', 'ok'); App.navegar(); }).catch(U.erro);
       };
+      function salvarCor(hex) {
+        window.Tema.definirCor(hex);
+        API.salvarConfigPublica({ cor_acento: hex }).then(function () { U.toast(hex ? 'Cor salva. Já vale para todos.' : 'Cor padrão restaurada.', 'ok'); })
+          .catch(U.erro);
+      }
+      $$('#coresPre [data-cor]', el).forEach(function (b) { b.onclick = function () { $('#corLivre', el).value = b.dataset.cor; salvarCor(b.dataset.cor); }; });
+      $('#corLivre', el).onchange = function () { salvarCor(this.value); };
+      $('#btnCorPadrao', el).onclick = function () { $('#corLivre', el).value = '#ff7a1a'; salvarCor(''); };
       $('#btnCopiarLink', el).onclick = function () {
         var i = $('#linkApp', el); i.select();
         (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).catch(function () { document.execCommand('copy'); });
