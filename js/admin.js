@@ -396,7 +396,7 @@
               '<div class="sub peq">' + t.exercicios.length + ' exercício(s) · atualizado ' + U.relativo(t.atualizado_em) + '</div></div></div>' +
             (t.descricao ? '<p class="sub">' + esc(t.descricao) + '</p>' : '') +
             '<ol class="sub" style="margin:6px 0 12px;padding-left:22px">' + t.exercicios.map(function (e) {
-              return '<li><span style="color:var(--texto)">' + esc(e.exercicio) + '</span>' +
+              return '<li><span style="color:var(--texto)">' + esc(e.exercicio) + '</span>' + (e.junto === true || e.junto === 'true' ? ' <span class="badge badge-acento">bi-set ↓</span>' : '') +
                 (e.series || e.repeticoes ? ' — ' + esc(e.series) + (e.series && e.repeticoes ? 'x' : '') + esc(e.repeticoes) : '') +
                 (e.carga ? ' · ' + esc(e.carga) : '') + '</li>';
             }).join('') + '</ol>' +
@@ -614,6 +614,7 @@
               var ph = { series: '4', repeticoes: '10-12 ou 40s', carga: '20 kg', descanso: '60s' }[c];
               return '<div><label>' + ROTULOS[c] + '</label><input data-c="' + c + '" value="' + esc(e[c]) + '" placeholder="' + ph + '" maxlength="60"></div>';
             }).join('') +
+            '<div class="inteiro"><label class="check"><input type="checkbox" data-c="junto"' + (e.junto === true || e.junto === 'true' ? ' checked' : '') + '> Bi-set: fazer junto com o próximo exercício</label></div>' +
             '<div style="grid-column:span 2"><label>Método / técnica</label><input data-c="metodo" value="' + esc(e.metodo) + '" placeholder="Drop-set, bi-set, rest-pause..." maxlength="200"></div>' +
             '<div style="grid-column:span 2"><label>Vídeo (link)</label><input data-c="video_url" type="url" value="' + esc(e.video_url) + '" placeholder="https://youtube.com/..." maxlength="500"></div>' +
             '<div class="inteiro"><label>Observação</label><input data-c="observacao" value="' + esc(e.observacao) + '" placeholder="Dicas de execução, cadência..." maxlength="500"></div>' +
@@ -622,7 +623,9 @@
       function lerExercicios() {
         return $$('[data-ex]', el).map(function (box) {
           var o = {};
-          $$('[data-c]', box).forEach(function (inp) { o[inp.dataset.c] = inp.value.trim(); });
+          $$('[data-c]', box).forEach(function (inp) {
+            o[inp.dataset.c] = inp.type === 'checkbox' ? (inp.checked ? 'true' : '') : inp.value.trim();
+          });
           return o;
         });
       }

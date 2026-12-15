@@ -502,10 +502,12 @@ begin
     if coalesce(trim(e ->> 'exercicio'), '') = '' then continue; end if;
     i := i + 1;
     insert into public.treino_exercicios
-      (treino_id, ordem, exercicio, series, repeticoes, carga, descanso, metodo, observacao, video_url)
+      (treino_id, ordem, exercicio, series, repeticoes, carga, descanso, metodo, observacao, video_url, tipo, junto)
     values (v_id, i, trim(e ->> 'exercicio'), coalesce(e ->> 'series', ''), coalesce(e ->> 'repeticoes', ''),
             coalesce(e ->> 'carga', ''), coalesce(e ->> 'descanso', ''), coalesce(e ->> 'metodo', ''),
-            coalesce(e ->> 'observacao', ''), coalesce(e ->> 'video_url', ''));
+            coalesce(e ->> 'observacao', ''), coalesce(e ->> 'video_url', ''),
+            case when e ->> 'tipo' in ('reps', 'tempo') then e ->> 'tipo' else '' end,
+            lower(coalesce(e ->> 'junto', '')) in ('true', 'sim', '1'));
   end loop;
   return v_id;
 end;
@@ -1221,3 +1223,9 @@ update public.modelos_treino m set
                 from jsonb_array_elements(m.exercicios) e)
 where m.nome = 'Circuito funcional - 20 minutos' and m.dono_id is null and m.publico
   and exists (select 1 from jsonb_array_elements(m.exercicios) e where e ->> 'repeticoes' = '40s');
+
+-- ---------------------------------------------------------------------
+-- MEDIDA (repetições ou tempo) e BI-SET por exercício do treino do aluno
+-- ---------------------------------------------------------------------
+alter table public.treino_exercicios add column if not exists tipo  text    not null default '';     -- 'reps', 'tempo' ou '' (deduz do texto)
+alter table public.treino_exercicios add column if not exists junto boolean not null default false;  -- feito junto com o exercício seguinte (bi-set)

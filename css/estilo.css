@@ -416,3 +416,9 @@ details > summary::-webkit-details-marker { display: none; }
 .foco-rodape .btn { flex: 1; max-width: 260px; min-height: 52px; }
 body.foco-ativo .descanso-flutuante { z-index: 70; bottom: calc(90px + env(safe-area-inset-bottom)); }
 body.foco-ativo { overflow: hidden; }
+
+/* Bi-set / tri-set: exercícios feitos juntos, agrupados */
+.bloco-biset { border: 2px dashed var(--acento); border-radius: 16px; padding: 8px 8px 2px; margin-bottom: 10px; background: var(--acento-bg); }
+.bloco-biset .ex { margin-bottom: 8px; }
+.biset-tag { display: flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--acento-2); margin: 2px 4px 8px; }
+.foco-corpo .bloco-biset { width: 100%; max-width: 560px; margin: 0 auto; }

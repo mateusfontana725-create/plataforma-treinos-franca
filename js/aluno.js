@@ -20,6 +20,28 @@
   }
   // "40s", "1 min": é tempo, não repetição. Sem unidade, segue como repetições.
   function ehTempo(v) { return /\d\s*(s|seg|segs|segundos|min)\b/i.test(String(v || '')); }
+  // Bi-set: "junto" = feito junto com o exercício seguinte. Agrupa em blocos de índices, ex.: [[0], [1, 2], [3]].
+  function ehJunto(e) { return !!e && (e.junto === true || e.junto === 'true'); }
+  function blocosDe(exs) {
+    var b = [], i = 0;
+    while (i < exs.length) {
+      var g = [i];
+      while (ehJunto(exs[i]) && i + 1 < exs.length) { i++; g.push(i); }
+      b.push(g); i++;
+    }
+    return b;
+  }
+  function rotuloBloco(n) { return n === 2 ? 'Bi-set' : n === 3 ? 'Tri-set' : 'Circuito'; }
+  function blocoHtml(g, cards) {
+    return g.length > 1
+      ? '<div class="bloco-biset"><div class="biset-tag">' + ic('copiar', 'p') + rotuloBloco(g.length) + ' · feitos juntos</div>' + cards + '</div>'
+      : cards;
+  }
+  function htmlBlocos(exs, cardFn) {
+    return blocosDe(exs).map(function (g) {
+      return blocoHtml(g, g.map(function (i) { return cardFn(exs[i], i); }).join(''));
+    }).join('');
+  }
   function chips(e) {
     return [['series', 'Séries'], ['repeticoes', (e.tipo === 'tempo' || (!e.tipo && ehTempo(e.repeticoes))) ? 'Tempo' : 'Reps'], ['carga', 'Carga'], ['descanso', 'Descanso']].filter(function (c) { return e[c[0]]; })
       .map(function (c) { return '<span class="chip"><b>' + c[1] + '</b>' + esc(e[c[0]]) + '</span>'; }).join('') +
@@ -174,13 +196,13 @@
       '<a class="voltar" href="#/inicio">' + ic('esquerda', 'p') + 'Início</a>' +
       '<h1>' + esc(t.nome) + '</h1><p class="sub">' + (o.subtitulo || '') + t.exercicios.length + (o.biblioteca ? ' etapa' : ' exercício') + (t.exercicios.length === 1 ? '' : 's') + '</p>' +
       (t.descricao ? '<div class="msg msg-aviso mb">' + esc(t.descricao) + '</div>' : '<div class="mb"></div>') +
-      t.exercicios.map(function (e, i) {
+      htmlBlocos(t.exercicios, function (e, i) {
         return '<div class="ex"><div class="ex-cab"><span class="ex-num">' + (i + 1) + '</span><div class="cresce">' +
           '<div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e) + '</div>' +
           ultimoRecordeHtml(mapa[chaveEx(e.exercicio)]) +
           (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') +
           '</div>' + linkVideo(e) + '</div></div>';
-      }).join('') +
+      }) +
       '<div style="position:sticky;bottom:calc(var(--nav-h) + 12px);margin-top:16px">' +
         (aberta && !o.ehDele(aberta)
           ? '<div class="msg msg-aviso">Você está com o treino <b>' + esc(aberta.treino_nome) + '</b> em andamento. <a href="#/sessao/' + aberta.id + '">Continuar ou finalizar</a> antes de começar outro.</div>'
@@ -315,7 +337,7 @@
       $('#barra', el).style.width = (total ? feitos / total * 100 : 0) + '%';
       return feitos;
     }
-    function renderLista() { $('#exs', el).innerHTML = treino.exercicios.map(exHtml).join(''); }
+    function renderLista() { $('#exs', el).innerHTML = htmlBlocos(treino.exercicios, exHtml); }
     renderLista();
     atualizar();
 
@@ -333,31 +355,36 @@
     }, 1000);
 
     /* Modo "um por vez" (tela cheia, como um story) ou lista com todos os exercícios */
+    var blocos = blocosDe(treino.exercicios), blocoDo = {};
+    blocos.forEach(function (g, bi) { g.forEach(function (i) { blocoDo[i] = bi; }); });
+    function blocoFeito(bi) { return blocos[bi].every(function (i) { return progresso[treino.exercicios[i].id].feito; }); }
     var modo = 'foco', atual = 0;
     try { modo = localStorage.getItem('tf_modo_sessao') === 'lista' ? 'lista' : 'foco'; } catch (e) { /* ignora */ }
     for (var q = 0; q < treino.exercicios.length; q++) { if (!progresso[treino.exercicios[q].id].feito) { atual = q; break; } }
+    // próximo bloco (exercício ou bi-set) que ainda tem algo por fazer, depois do bloco de "de"
     function proximoPendente(de) {
-      var n = treino.exercicios.length;
-      for (var k = 1; k < n; k++) {
-        var i = (de + k) % n;
-        if (!progresso[treino.exercicios[i].id].feito) return i;
+      var nb = blocos.length;
+      for (var k = 1; k < nb; k++) {
+        var bi = (blocoDo[de] + k) % nb;
+        if (!blocoFeito(bi)) return blocos[bi][0];
       }
       return -1;
     }
     function renderFoco() {
-      var n = treino.exercicios.length, e = treino.exercicios[atual];
+      var n = treino.exercicios.length, bi = blocoDo[atual], g = blocos[bi];
       atualizar();
+      var cards = g.map(function (i) { return exHtml(treino.exercicios[i], i); }).join('');
       $('#foco', el).innerHTML =
-        '<div class="foco-topo"><div class="segs">' + treino.exercicios.map(function (x, i) {
-          return '<button class="seg ' + (progresso[x.id].feito ? 'feito ' : '') + (i === atual ? 'atual' : '') + '" data-ir="' + i + '" aria-label="Exercício ' + (i + 1) + '"></button>';
+        '<div class="foco-topo"><div class="segs">' + blocos.map(function (g2, b2) {
+          return '<button class="seg ' + (blocoFeito(b2) ? 'feito ' : '') + (b2 === bi ? 'atual' : '') + '" data-ir="' + g2[0] + '" aria-label="Exercício ' + (g2[0] + 1) + '"></button>';
         }).join('') + '</div>' +
         '<div class="linha entre nowrap" style="margin-top:10px"><div class="cresce"><b class="trunc" style="display:block">' + esc(treino.nome) + '</b>' +
-          '<span class="sub peq">Exercício ' + (atual + 1) + ' de ' + n + '</span></div>' +
+          '<span class="sub peq">' + (g.length > 1 ? rotuloBloco(g.length) + ' · exercícios ' + (g[0] + 1) + '–' + (g[g.length - 1] + 1) : 'Exercício ' + (g[0] + 1)) + ' de ' + n + '</span></div>' +
           '<span class="cronometro" id="cronFoco">' + cronTxt() + '</span>' +
           '<button class="btn btn-peq" data-modo="lista" style="margin-left:8px">' + ic('menu', 'p') + 'Ver treino todo</button></div></div>' +
-        '<div class="foco-corpo">' + exHtml(e, atual) + '</div>' +
-        '<div class="foco-rodape">' + (atual > 0 ? '<button class="btn" data-nav="-1">' + ic('esquerda', 'p') + 'Anterior</button>' : '<span></span>') +
-          (atual < n - 1 ? '<button class="btn btn-primario" data-nav="1">Próximo' + ic('direita', 'p') + '</button>'
+        '<div class="foco-corpo">' + blocoHtml(g, cards) + '</div>' +
+        '<div class="foco-rodape">' + (bi > 0 ? '<button class="btn" data-nav="-1">' + ic('esquerda', 'p') + 'Anterior</button>' : '<span></span>') +
+          (bi < blocos.length - 1 ? '<button class="btn btn-primario" data-nav="1">Próximo' + ic('direita', 'p') + '</button>'
             : '<button class="btn btn-ok" data-finalizar>' + ic('check', 'p') + 'Finalizar treino</button>') + '</div>';
     }
     function setModo(m) {
@@ -399,7 +426,7 @@
 
     el.addEventListener('click', function (ev) {
       var nav = ev.target.closest('[data-nav]');
-      if (nav) { atual = Math.max(0, Math.min(treino.exercicios.length - 1, atual + (+nav.dataset.nav))); renderFoco(); return; }
+      if (nav) { atual = blocos[Math.max(0, Math.min(blocos.length - 1, blocoDo[atual] + (+nav.dataset.nav)))][0]; renderFoco(); return; }
       var ir = ev.target.closest('[data-ir]');
       if (ir) { atual = +ir.dataset.ir; renderFoco(); return; }
       var mo = ev.target.closest('[data-modo]');
@@ -422,10 +449,13 @@
         if (p.series[j]) {
           if (navigator.vibrate) navigator.vibrate(30);
           var acabouTudo = feitosAntes === treino.exercicios.length;
-          if (!acabouTudo) iniciarDescanso(segundosDescanso(e.descanso));
-          else { pararDescanso(); U.toast('<b>Todos os exercícios feitos! 🎉</b>Toque em "Finalizar treino".', 'ok'); }
+          // bi-set: sem descanso entre os exercícios do bloco; descansa depois do último
+          var gBloco = blocos[blocoDo[treino.exercicios.indexOf(e)]];
+          var ultimoDoBloco = treino.exercicios[gBloco[gBloco.length - 1]] === e;
+          if (acabouTudo) { pararDescanso(); U.toast('<b>Todos os exercícios feitos! 🎉</b>Toque em "Finalizar treino".', 'ok'); }
+          else if (ultimoDoBloco) iniciarDescanso(segundosDescanso(e.descanso || treino.exercicios[gBloco[0]].descanso));
           // terminou todas as séries deste exercício: depois de um instante, mostra o próximo pendente
-          if (modo === 'foco' && p.feito) {
+          if (modo === 'foco' && blocoFeito(blocoDo[idxAntes])) {
             var prox = proximoPendente(idxAntes);
             if (prox >= 0) setTimeout(function () { if (modo === 'foco' && atual === idxAntes) { atual = prox; renderFoco(); } }, 700);
           }

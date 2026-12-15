@@ -13,7 +13,7 @@
   var DOMINIO = String(CFG.DOMINIO_LOGIN || 'alunos.treinosfranca.app').trim().toLowerCase();
   var MODO_DEMO = !(URL_SB && CHAVE_SB);
 
-  var CAMPOS_EX = ['exercicio', 'series', 'repeticoes', 'carga', 'descanso', 'metodo', 'observacao', 'video_url'];
+  var CAMPOS_EX = ['exercicio', 'series', 'repeticoes', 'carga', 'descanso', 'metodo', 'observacao', 'video_url', 'tipo', 'junto'];
   var CAMPOS_AV = ['data', 'peso', 'altura', 'gordura', 'cintura', 'quadril', 'peito', 'braco', 'coxa', 'observacoes'];
 
   function emailDoUsuario(u) {
