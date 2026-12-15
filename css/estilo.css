@@ -268,7 +268,7 @@ button.item:hover { background: var(--card-2); }
 .editor-ex .cab-ex input { flex: 1 1 220px; min-width: 0; font-weight: 700; }
 
 /* ---------- Chat ---------- */
-.chat { display: flex; flex-direction: column; height: calc(100vh - var(--topo-h) - var(--nav-h) - 60px); min-height: 360px; }
+.chat { display: flex; flex-direction: column; height: calc(100vh - var(--topo-h) - var(--nav-h) - 60px); height: calc(100dvh - var(--topo-h) - var(--nav-h) - 60px); min-height: 240px; }
 @media (min-width: 900px) { .chat { height: calc(100vh - var(--topo-h) - 120px); } }
 .chat-msgs { flex: 1; overflow-y: auto; padding: 12px 4px; display: flex; flex-direction: column; gap: 6px; }
 .bolha { max-width: 80%; padding: 9px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--borda); white-space: pre-wrap; word-wrap: break-word; }
@@ -276,7 +276,7 @@ button.item:hover { background: var(--card-2); }
 .bolha.dele { align-self: flex-start; border-bottom-left-radius: 4px; }
 .bolha .hora { display: block; font-size: .68rem; opacity: .7; margin-top: 3px; text-align: right; }
 .chat-dia { align-self: center; font-size: .72rem; color: var(--texto-2); background: var(--card); padding: 3px 10px; border-radius: 99px; margin: 8px 0; }
-.chat-form { display: flex; gap: 8px; padding-top: 10px; border-top: 1px solid var(--borda); }
+.chat-form { display: flex; gap: 8px; padding-top: 10px; border-top: 1px solid var(--borda); flex: none; }
 .chat-form textarea { min-height: 46px; height: 46px; max-height: 140px; resize: none; }
 
 /* ---------- Notificações ---------- */
@@ -486,3 +486,5 @@ html[data-tema="claro"] .modal-fundo { background: rgba(20, 28, 48, .45); }
 
 .elo-circuito{margin-top:8px;font-size:.8rem;font-weight:700;color:var(--acento-t);display:flex;align-items:center;gap:6px}
 .ex.proximo{outline:2px solid var(--acento);outline-offset:2px;transition:outline .2s}
+
+.cat-chips.chips-quebra{flex-wrap:wrap;overflow:visible;margin-bottom:8px}

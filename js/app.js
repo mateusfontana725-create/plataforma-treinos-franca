@@ -605,6 +605,21 @@
       '<button class="btn btn-primario" type="submit" aria-label="Enviar">' + ic('direita') + '</button></form></div>';
     var caixa = $('#msgs', el), txt = $('#txtMsg', el);
     var vistas = {};
+    function ajustarAltura() {
+      var chat = $('.chat', el); if (!chat || !document.body.contains(chat)) return;
+      var vv = window.visualViewport, vh = vv ? vv.height : window.innerHeight;
+      var nav = document.getElementById('nav'), navH = 0;
+      if (nav && getComputedStyle(nav).position === 'fixed' && nav.getBoundingClientRect().top > window.innerHeight / 2) navH = nav.offsetHeight;
+      var topo = chat.getBoundingClientRect().top;
+      chat.style.height = Math.max(240, vh - topo - navH - 10) + 'px';
+      caixa.scrollTop = caixa.scrollHeight;
+    }
+    window.scrollTo(0, 0);
+    setTimeout(ajustarAltura, 0);
+    window.addEventListener('resize', ajustarAltura);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', ajustarAltura);
+    txt.addEventListener('focus', function () { setTimeout(function () { window.scrollTo(0, 0); ajustarAltura(); }, 300); });
+    aoSair(function () { window.removeEventListener('resize', ajustarAltura); if (window.visualViewport) window.visualViewport.removeEventListener('resize', ajustarAltura); });
     function bolha(m) {
       return '<div class="bolha ' + (m.remetente_id === eu.id ? 'minha' : 'dele') + '">' + esc(m.texto) +
         '<span class="hora">' + horaBR(m.criado_em) + (m.remetente_id === eu.id && m.lida_em ? ' ✓✓' : '') + '</span></div>';

@@ -342,27 +342,70 @@
   /* ---------- Aba: cargas e recordes ---------- */
   function abaCargas(el, aluno) { return window.Comunidade.montarCargas(el, aluno.id, { professor: true }); }
 
+  /* ---------- Abas reaproveitáveis ---------- */
+  function semAcentoAba(n) { return String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); }
+  // abas do aluno + as já usadas em outros alunos + os tipos de treino (sem repetir, ignorando maiúsculas e acentos)
+  function abasGlobais(locais) {
+    return API.listarAbas().catch(function () { return []; }).then(function (outras) {
+      var padrao = ['Musculação', 'Corrida', 'Natação', 'Funcional', 'Ciclismo'], vistos = {}, lista = [];
+      (locais || []).concat(outras, padrao).forEach(function (n) {
+        var k = semAcentoAba(n);
+        if (n && !vistos[k]) { vistos[k] = true; lista.push(n); }
+      });
+      return lista;
+    });
+  }
+  // se já existe uma aba com esse nome (ignorando maiúsculas/acentos), usa a existente
+  function achaAba(nome, lista) {
+    var k = semAcentoAba(nome);
+    for (var i = 0; i < lista.length; i++) if (semAcentoAba(lista[i]) === k) return lista[i];
+    return String(nome || '').trim();
+  }
+  function abaChips(lista, atual) {
+    var k = semAcentoAba(atual);
+    return '<div class="cat-chips chips-quebra" data-abachips>' + lista.map(function (n) {
+      return '<button type="button" data-aba-nome="' + esc(n) + '" class="' + (semAcentoAba(n) === k ? 'ativa' : '') + '">' + esc(n) + '</button>';
+    }).join('') + '</div>';
+  }
+  // liga os chips a um input: clicar escolhe a aba
+  function ligarAbaChips(raiz, input) {
+    function marcar() { var k = semAcentoAba(input.value); $$('[data-aba-nome]', raiz).forEach(function (b) { b.classList.toggle('ativa', semAcentoAba(b.dataset.abaNome) === k); }); }
+    raiz.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-aba-nome]'); if (!b) return;
+      input.value = input.value && semAcentoAba(input.value) === semAcentoAba(b.dataset.abaNome) ? '' : b.dataset.abaNome;
+      marcar();
+    });
+    input.addEventListener('input', marcar);
+  }
+
   /* ---------- Aba: treinos ---------- */
   // Resolve: null (cancelou), texto (nome novo, '' = devolver a "Meu treino") ou { excluir: true }.
   function pedirAba(titulo, atual, sugestoes, ajuda, opcoes) {
     var botoes = [{ texto: 'Cancelar', valor: null }];
     if (opcoes && opcoes.excluir) botoes.push({ texto: ic('lixo', 'p') + 'Excluir aba', classe: 'btn-perigo', acao: function () { return { excluir: true }; } });
     botoes.push({ texto: 'Salvar', classe: 'btn-primario', acao: function (f) { return U.valoresForm(f).aba; } });
-    return U.modal({
-      titulo: titulo,
-      html: '<form><label>Nome da aba</label><input name="aba" list="listaAbasAluno" maxlength="40" value="' + esc(atual) + '" placeholder="Ex.: Periodização - Fase 1">' +
-        '<datalist id="listaAbasAluno">' + sugestoes.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
-        '<p class="sub peq">' + ajuda + '</p></form>',
-      botoes: botoes
+    return abasGlobais(sugestoes).then(function (lista) {
+      botoes[botoes.length - 1].acao = function (f) { return achaAba(U.valoresForm(f).aba, lista); };
+      return U.modal({
+        titulo: titulo,
+        html: '<form><label>Escolha uma aba ou crie uma nova' + U.info(ajuda) + '</label>' + abaChips(lista, atual) +
+          '<input name="aba" maxlength="40" value="' + esc(atual) + '" placeholder="Ou digite o nome de uma nova aba"></form>',
+        aoAbrir: function (m) { ligarAbaChips(m, $('[name=aba]', m)); },
+        botoes: botoes
+      });
     });
   }
 
   // Cria uma aba escolhendo os treinos que entram nela.
   function novaAba(treinos, abasNomes) {
+    return abasGlobais(abasNomes).then(function (lista) { return novaAbaModal(treinos, lista); });
+  }
+  function novaAbaModal(treinos, abasNomes) {
     return U.modal({
       titulo: 'Nova aba',
-      html: '<form><label>Nome da aba</label><input name="aba" list="listaAbasAluno" maxlength="40" placeholder="Ex.: Periodização - Fase 1">' +
-        '<datalist id="listaAbasAluno">' + abasNomes.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+      aoAbrir: function (m) { ligarAbaChips(m, $('[name=aba]', m)); },
+      html: '<form><label>Escolha uma aba ou crie uma nova</label>' + abaChips(abasNomes, '') +
+        '<input name="aba" maxlength="40" placeholder="Ou digite o nome de uma nova aba">' +
         '<label>Quais treinos entram nela?</label>' +
         (treinos.length ? treinos.map(function (t) {
           return '<label class="check-linha"><input type="checkbox" name="t_' + t.id + '" value="' + t.id + '"><span>' + esc(t.nome) +
@@ -370,7 +413,7 @@
         }).join('') : '<p class="sub peq">Crie um treino antes de montar uma aba.</p>') +
         '<p class="sub peq">Os treinos marcados saem da aba atual e vão para esta.</p></form>',
       botoes: [{ texto: 'Cancelar', valor: null }, { texto: 'Criar aba', classe: 'btn-primario', acao: function (f) {
-        var nome = String(f.querySelector('[name=aba]').value || '').trim().slice(0, 40);
+        var nome = achaAba(String(f.querySelector('[name=aba]').value || '').trim().slice(0, 40), abasNomes);
         var ids = Array.prototype.slice.call(f.querySelectorAll('input[type=checkbox]:checked')).map(function (c) { return c.value; });
         if (!nome) throw new Error('Informe o nome da aba.');
         if (!ids.length) throw new Error('Marque pelo menos um treino.');
@@ -787,6 +830,12 @@
     var treino = cfg.treino, bib = cfg.bib, alterado = false, modelo = !cfg.aluno;
     var modId = MODALIDADES[treino.modalidade] ? treino.modalidade : 'musculacao';
     function MOD() { return MODALIDADES[modId]; }
+    var abasLista = cfg.abas || [];
+    if (!modelo) abasGlobais(cfg.abas).then(function (l) {
+      abasLista = l;
+      var box = $('#abaChipsBox', el);
+      if (box) { box.innerHTML = abaChips(l, $('#tAba', el).value); ligarAbaChips(box, $('#tAba', el)); }
+    });
     if (cfg.novo && cfg.aluno) {
       // sugere começar de um treino pronto
       API.listarModelos().then(function (ms) {
@@ -878,9 +927,8 @@
           (modelo ? '<div class="inteiro"><label>Categoria</label><input id="tCat" list="catLista" maxlength="60" value="' + esc(treino.categoria) + '" placeholder="Iniciante, Divisão ABC, Emagrecimento...">' +
               '<datalist id="catLista">' + (cfg.categorias || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>'
             : '<div class="inteiro"><label class="check"><input type="checkbox" id="tAtivo" ' + (treino.ativo !== false ? 'checked' : '') + '> Visível para o aluno</label></div>' +
-              '<div class="inteiro"><label>Aba no perfil do aluno (opcional)</label><input id="tAba" list="abaLista" maxlength="40" value="' + esc(treino.aba) + '" placeholder="Ex.: Periodização - Fase 1">' +
-              '<datalist id="abaLista">' + (cfg.abas || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
-              '</div>') +
+              '<div class="inteiro"><label>Aba no perfil do aluno (opcional)' + U.info('A aba agrupa os treinos na tela do aluno. Toque numa aba que já existe ou digite um nome para criar uma nova. Nomes iguais não se repetem.') + '</label>' +
+              '<div id="abaChipsBox"></div><input id="tAba" maxlength="40" value="' + esc(treino.aba) + '" placeholder="Ou digite o nome de uma nova aba"></div>') +
           (modelo ? '<div class="inteiro"><label class="check"><input type="checkbox" id="tPublico" ' + (treino.publico ? 'checked' : '') + '> Mostrar na biblioteca dos alunos</label>' +
             '<p class="sub peq" style="margin:4px 0 0">Os alunos poderão escolher e fazer este treino quando quiserem. ' +
             'Treino seu: só os seus alunos veem. Treino da academia (administrador): todos veem.</p></div>' : '') +
@@ -1083,7 +1131,7 @@
           exercicios: lerExercicios().filter(function (x) { return x.exercicio; }), modalidade: modId
         };
         if (modelo) { dados.categoria = $('#tCat', el).value.trim(); dados.publico = $('#tPublico', el).checked; }
-        else { dados.ativo = $('#tAtivo', el).checked; dados.aba = $('#tAba', el).value.trim(); }
+        else { dados.ativo = $('#tAtivo', el).checked; dados.aba = achaAba($('#tAba', el).value.trim(), abasLista); }
         if (!dados.nome) { U.toast('Dê um nome ao treino.', 'erro'); $('#tNome', el).focus(); return; }
         if (!dados.exercicios.length) { U.toast('Adicione pelo menos um exercício.', 'erro'); return; }
         if ((cfg.nomesUsados || []).indexOf(dados.nome.toLowerCase()) >= 0) {

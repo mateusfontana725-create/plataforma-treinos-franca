@@ -312,6 +312,11 @@
         }));
       },
 
+      listarAbas: function () {
+        return sb.from('treinos').select('aba').neq('aba', '').limit(3000).then(ok).then(function (l) {
+          return l.map(function (x) { return x.aba; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }).sort();
+        });
+      },
       /* ---- Treinos prontos (modelos) ---- */
       listarModelos: function () {
         return sb.from('modelos_treino').select('*').order('categoria').order('nome').then(ok);
@@ -1113,6 +1118,11 @@
         }, true);
       },
 
+      listarAbas: function () {
+        return exec(function (db) {
+          return db.treinos.map(function (x) { return x.aba; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }).sort();
+        });
+      },
       listarModelos: function () {
         return exec(function (db) {
           exigirEquipe();
