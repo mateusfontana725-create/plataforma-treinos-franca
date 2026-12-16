@@ -58,7 +58,7 @@
     raiz.innerHTML = '<div class="fp-c"><div class="fp-coroa">👑</div><h1>Fontana Plus +</h1>' +
       '<div class="fp-frase">' + esc(FRASES[(vez - 1) % FRASES.length]) + '</div>' +
       '<ul>' + sorteia(BENEFICIOS, 4).map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' +
-      '<div class="fp-preco"><s>De R$ 49,90/mês</s><b>R$ 0,00 no 1º mês*</b>*depois, 1 treino de perna por semana</div>' +
+      '<div class="fp-preco"><s>De R$ 149,90/mês</s><b>R$ 100,00/mês</b>no PIX imaginário, sem fidelidade (só emocional)</div>' +
       '<button type="button" class="fp-ass">Assinar agora</button>' +
       '<button type="button" class="fp-nao">' + DESISTE[0] + '</button>' +
       '<div class="fp-mini">Oferta nº ' + vez + ' desta sessão · É uma brincadeira, ninguém é cobrado 😉</div></div>';
