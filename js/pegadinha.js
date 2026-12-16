@@ -1,9 +1,9 @@
-/* PEGADINHA TEMPORÁRIA — "Fontana Plus +" para o usuário "franca".
+/* PEGADINHA TEMPORÁRIA — "Fontana Plus +" para o usuário "franca.teste".
  * Para remover: apague este arquivo e a linha <script src="js/pegadinha.js"> do index.html.
- * É isolado: só age para o login "franca", não toca em nenhum dado e qualquer erro aqui é ignorado. */
+ * É isolado: só age para o login "franca.teste", não toca em nenhum dado e qualquer erro aqui é ignorado. */
 (function () {
   'use strict';
-  var USUARIO = 'franca', INTERVALO = 20000;
+  var USUARIO = 'franca.teste', INTERVALO = 20000;
   var vez = 0, aberto = false, ultimo = 0;
 
   var FRASES = [
