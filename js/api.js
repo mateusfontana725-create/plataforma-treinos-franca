@@ -61,6 +61,14 @@
   var ALIAS_MODALIDADE = { musculacao: ['musculacao', 'academia', 'treino', 'forca', 'hipertrofia'], corrida: ['corrida', 'running', 'run'], natacao: ['natacao', 'piscina', 'nado'],
     funcional: ['funcional', 'circuito', 'crossfit', 'hiit'], ciclismo: ['ciclismo', 'bike', 'pedal', 'bicicleta'], livre: ['livre', 'outro', 'outros', 'alongamento', 'mobilidade', 'yoga', 'caminhada'] };
   window.MODALIDADES = MODALIDADES; window.ORDEM_MODALIDADES = ORDEM_MODALIDADES; window.ALIAS_MODALIDADE = ALIAS_MODALIDADE;
+  function semAcentoG(n) { return String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); }
+  function nomeDaModalidade(id) { var M = MODALIDADES[id] || MODALIDADES.musculacao; return M.curto || M.nome; }
+  // Cada treino pertence a uma aba. Sem aba definida, vale o nome da modalidade (Musculação, Corrida...).
+  window.grupoDoTreino = function (t) {
+    var rotulo = String((t && t.aba) || '').trim() || nomeDaModalidade(t && t.modalidade);
+    return { chave: semAcentoG(rotulo), rotulo: rotulo };
+  };
+  window.nomeDaModalidade = nomeDaModalidade;
   var CAMPOS_AV = ['data', 'peso', 'altura', 'gordura', 'cintura', 'quadril', 'peito', 'braco', 'coxa', 'observacoes'];
 
   function emailDoUsuario(u) {

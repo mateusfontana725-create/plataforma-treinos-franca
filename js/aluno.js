@@ -106,31 +106,29 @@
       var noMes = concluidas.filter(function (s) { return new Date(s.iniciado_em) >= mes; }).length;
       var seq = sequencia(sessoes);
       // sugere o próximo treino da sequência (depois do último treino do plano concluído)
-      // cada modalidade tem a sua fila: o próximo é o seguinte ao último concluído DESSA modalidade
-      var filas = [], proximos = {};
-      var ids = treinos.map(function (t) { return t.id; });
-      window.ORDEM_MODALIDADES.forEach(function (k) {
-        var fila = treinos.filter(function (t) { return (window.MODALIDADES[t.modalidade] ? t.modalidade : 'musculacao') === k; });
-        if (!fila.length) return;
-        var filaIds = fila.map(function (t) { return t.id; });
+      // cada aba (por padrão, a modalidade do treino) tem a sua fila: o próximo é o seguinte ao último concluído DELA
+      var filas = [], proximos = {}, porChave = {};
+      treinos.forEach(function (t) {
+        var g = window.grupoDoTreino(t);
+        if (!porChave[g.chave]) { porChave[g.chave] = { chave: g.chave, rotulo: g.rotulo, itens: [] }; filas.push(porChave[g.chave]); }
+        porChave[g.chave].itens.push(t);
+      });
+      filas.forEach(function (f) {
+        var filaIds = f.itens.map(function (t) { return t.id; });
         var ult = concluidas.filter(function (s) { return s.treino_id && filaIds.indexOf(s.treino_id) >= 0; })[0];
         var idx = ult ? filaIds.indexOf(ult.treino_id) : -1;
-        proximos[fila[(idx + 1) % fila.length].id] = true;
-        filas.push({ mod: k, itens: fila, proximo: fila[(idx + 1) % fila.length] });
+        f.proximo = f.itens[(idx + 1) % f.itens.length];
+        proximos[f.proximo.id] = true;
       });
       var hora = new Date().getHours();
       var saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
 
-      // abas: "Meu treino" (treinos sem aba) + uma por aba nomeada pelo professor + Biblioteca
-      var nomesAbas = [];
-      treinos.forEach(function (t) { if (t.aba && nomesAbas.indexOf(t.aba) < 0) nomesAbas.push(t.aba); });
-      var abas = [];
-      if (!nomesAbas.length || treinos.some(function (t) { return !t.aba; })) abas.push({ id: '', rotulo: 'Meu treino' });
-      nomesAbas.forEach(function (n) { abas.push({ id: 'a:' + n, rotulo: n }); });
+      // abas: uma por modalidade/aba em que o aluno tem treino + Biblioteca
+      var abas = filas.map(function (f) { return { id: 'a:' + f.chave, rotulo: f.rotulo }; });
       if (prontos.length) abas.push({ id: BIB, rotulo: 'Biblioteca' });
       var atual = lerAba();
       if (atual === null && !treinos.length && prontos.length) atual = BIB;
-      if (!abas.some(function (a) { return a.id === atual; })) atual = abas[0].id;
+      if (!abas.some(function (a) { return a.id === atual; })) atual = abas.length ? abas[0].id : '';
 
       function cardTreino(t, i) {
         var ultimaVez = concluidas.filter(function (s) { return s.treino_id === t.id; })[0];
@@ -140,19 +138,17 @@
           (proximos[t.id] && !aberta ? '<span class="badge badge-acento">Próximo</span>' : '') + ic('direita', 'p chevron') + '</div></a>';
       }
 
-      // destaques: um cartão por modalidade com o próximo treino da fila dela
-      function destaqueHtml() {
-        if (!filas.length || aberta) return '';
-        return filas.map(function (f) {
-          var s0 = f.proximo, M = window.MODALIDADES[f.mod];
-          var ultimaVez = concluidas.filter(function (s) { return s.treino_id === s0.id; })[0];
-          return '<a class="destaque-treino" href="#/treino/' + s0.id + '"><div class="sub peq" style="color:inherit;opacity:.85">' + ic('play', 'p') +
-            ' Próximo treino de ' + esc(M.curto || M.nome) + (f.itens.length > 1 ? ' · ' + (f.itens.indexOf(s0) + 1) + ' de ' + f.itens.length : '') + '</div>' +
-            '<div class="dt-nome">' + esc(s0.nome) + '</div>' +
-            '<div class="dt-info">' + s0.exercicios.length + ' ' + (s0.exercicios.length === 1 ? M.item.toLowerCase() : M.itens) +
-            (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div>' +
-            '<span class="btn btn-grande btn-bloco dt-btn">Ver e começar' + ic('direita', 'p') + '</span></a>';
-        }).join('') + (treinos.length > filas.length ? '<p class="sub peq" style="margin:-4px 4px 12px">Quer fazer outro treino hoje? Escolha em “Outros treinos” abaixo.</p>' : '');
+      // destaque: o próximo treino da fila da aba aberta
+      function destaqueHtml(f) {
+        if (!f || aberta) return '';
+        var s0 = f.proximo, M = window.MODALIDADES[s0.modalidade] || window.MODALIDADES.musculacao;
+        var ultimaVez = concluidas.filter(function (s) { return s.treino_id === s0.id; })[0];
+        return '<a class="destaque-treino" href="#/treino/' + s0.id + '"><div class="sub peq" style="color:inherit;opacity:.85">' + ic('play', 'p') +
+          ' Próximo treino de ' + esc(f.rotulo) + (f.itens.length > 1 ? ' · ' + (f.itens.indexOf(s0) + 1) + ' de ' + f.itens.length : '') + '</div>' +
+          '<div class="dt-nome">' + esc(s0.nome) + '</div>' +
+          '<div class="dt-info">' + s0.exercicios.length + ' ' + (s0.exercicios.length === 1 ? M.item.toLowerCase() : M.itens) +
+          (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div>' +
+          '<span class="btn btn-grande btn-bloco dt-btn">Ver e começar' + ic('direita', 'p') + '</span></a>';
       }
 
       function painel() {
@@ -170,8 +166,10 @@
                 m.exercicios.length + ' etapa' + (m.exercicios.length === 1 ? '' : 's') + (vez ? ' · feito ' + U.relativo(vez.iniciado_em) : '') + '</div></div>' + ic('direita', 'p chevron') + '</div></a>';
             }).join('') + '</div>';
         }
-        var lista2 = treinos.filter(function (t) { return atual === '' ? !t.aba : ('a:' + t.aba) === atual; });
-        return lista2.length ? '<div class="lista">' + lista2.map(function (t) { return cardTreino(t, treinos.indexOf(t)); }).join('') + '</div>'
+        var fa = filas.filter(function (f) { return 'a:' + f.chave === atual; })[0];
+        var lista2 = fa ? fa.itens : [];
+        return lista2.length ? destaqueHtml(fa) + (lista2.length > 1 ? '<h3 style="margin:14px 0 8px">Todos os treinos de ' + esc(fa.rotulo) + '</h3>' : '') +
+            '<div class="lista">' + lista2.map(function (t, i) { return cardTreino(t, i); }).join('') + '</div>'
           : '<div class="card">' + U.vazio('haltere', treinos.length ? 'Nenhum treino nesta aba.' :
             'Seu professor ainda não montou seu treino. Você vai receber um aviso quando estiver pronto.' + (prontos.length ? ' Enquanto isso, veja a aba Biblioteca.' : '')) + '</div>';
       }
@@ -182,12 +180,11 @@
         (aberta ? '<a class="card linha nowrap" href="#/sessao/' + aberta.id + '" style="border-color:var(--ok);text-decoration:none;color:inherit">' +
           '<span class="pulso"></span><div class="cresce"><b>Treino em andamento</b><div class="sub peq">' + esc(aberta.treino_nome) +
           ' · começou ' + U.horaBR(aberta.iniciado_em) + '</div></div><span class="btn btn-ok btn-peq">Continuar</span></a>' : '') +
-        destaqueHtml() +
         '<div class="card"><div class="card-titulo"><h3>Esta semana</h3>' +
           (seq > 1 ? '<span class="badge badge-acento">' + ic('fogo', 'p') + seq + ' semanas seguidas</span>' : '') + '</div>' + semanaHtml(sessoes) +
           '<div class="linha mt sub peq"><span><b style="color:var(--texto)">' + noMes + '</b> treino(s) este mês</span><span>·</span><span><b style="color:var(--texto)">' + concluidas.length + '</b> no total</span></div></div>' +
         (perfil.observacoes ? '<div class="msg msg-aviso mb"><b>Recado do professor:</b> ' + esc(perfil.observacoes) + '</div>' : '') +
-        '<div class="linha entre"><h2 style="margin:6px 0 10px">' + (filas.length && !aberta && treinos.length > 1 ? 'Outros treinos' : abas.length > 1 ? 'Treinar' : 'Meus treinos') + '</h2>' +
+        '<div class="linha entre"><h2 style="margin:6px 0 10px">' + (abas.length > 1 ? 'Treinar' : 'Meus treinos') + '</h2>' +
           (treinos.length ? '<button class="btn btn-peq btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + '</button>' : '') + '</div>' +
         '<div id="abasInicio"></div><div id="painelInicio"></div></div>';
 
