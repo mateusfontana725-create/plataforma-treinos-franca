@@ -1011,6 +1011,7 @@
     }
       var bibPorNome = {};
       bib.forEach(function (b) { bibPorNome[b.nome.toLowerCase()] = b; });
+      var gruposBib = bib.map(function (b) { return b.grupo || ''; }).filter(function (g, i, a) { return g && a.indexOf(g) === i; }).sort();
 
       function linhaEx(e, i) {
         e = e || {};
@@ -1028,11 +1029,12 @@
           '<div class="campos">' + M.campos.map(function (c) {
             return '<div><label>' + c[1] + '</label><input data-c="' + c[0] + '" value="' + esc(e[c[0]]) + '" placeholder="' + esc(c[2]) + '" maxlength="60"></div>';
           }).join('') + '</div>' +
-          '<details class="ex-mais"' + (junto || e.metodo || e.video_url || e.observacao ? ' open' : '') + '><summary>Mais opções</summary><div class="campos">' +
+          '<details class="ex-mais"' + (junto || e.metodo || e.video_url || e.observacao || e.grupo ? ' open' : '') + '><summary>Mais opções</summary><div class="campos">' +
             (ex.indexOf('tipo') >= 0 ? '<div><label>Medida</label><select data-c="tipo"><option value="reps"' + (tipo === 'reps' ? ' selected' : '') + '>Repetições</option>' +
               '<option value="tempo"' + (tipo === 'tempo' ? ' selected' : '') + '>Tempo</option></select></div>' : '') +
             (ex.indexOf('junto') >= 0 ? '<div style="align-self:end"><label class="check"><input type="checkbox" data-c="junto"' + (junto ? ' checked' : '') + '> Bi-set com o próximo</label></div>' : '') +
             (ex.indexOf('metodo') >= 0 ? '<div class="inteiro"><label>Método / técnica</label><input data-c="metodo" value="' + esc(e.metodo) + '" placeholder="Drop-set, rest-pause..." maxlength="200"></div>' : '') +
+            (M.biblioteca ? '<div class="inteiro"><label>Categoria (grupo muscular)' + U.info('Fica salva na biblioteca junto com o vídeo. Da próxima vez, é só começar a escrever o nome ou a categoria (ex.: peitoral) que o exercício aparece para preencher sozinho.') + '</label><input data-c="grupo" list="gruposBib" value="' + esc(e.grupo !== undefined ? e.grupo : ((bibPorNome[String(e.exercicio || '').trim().toLowerCase()] || {}).grupo || '')) + '" placeholder="Peitoral, Perna, Costas..." maxlength="60" autocomplete="off"></div>' : '') +
             '<div class="inteiro"><label>Vídeo (link)</label><input data-c="video_url" type="url" value="' + esc(e.video_url) + '" placeholder="https://youtube.com/..." maxlength="500"></div>' +
             '<div class="inteiro"><label>Observação</label><input data-c="observacao" value="' + esc(e.observacao) + '" placeholder="Dicas de execução, cadência..." maxlength="500"></div>' +
           '</div></details>' +
@@ -1083,6 +1085,7 @@
           '<div class="btns"><button type="button" class="btn btn-peq" id="btnGrupos"' + (MOD().biblioteca ? '' : ' hidden') + '>' + ic('livro', 'p') + 'Por grupo</button>' +
           '<button type="button" class="btn btn-peq" id="btnTexto">' + ic('editar', 'p') + 'Colar texto</button></div></div>' +
         '<div id="exs"></div>' +
+        '<datalist id="gruposBib">' + gruposBib.map(function (g) { return '<option value="' + esc(g) + '">'; }).join('') + '</datalist>' +
         '<button type="button" class="btn btn-bloco" id="btnAddEx">' + ic('mais', 'p') + 'Adicionar item</button>' +
         '<div class="btns mt" style="position:sticky;bottom:calc(var(--nav-h) + 10px);background:var(--bg);padding:10px 0;z-index:5">' +
           '<button class="btn btn-primario btn-grande cresce" id="btnSalvar">' + ic('check', 'p') + (modelo ? 'Salvar treino pronto' : 'Salvar treino') + '</button>' +
@@ -1126,7 +1129,7 @@
         if (!achados.length) { box.hidden = true; return; }
         box.innerHTML = achados.map(function (b) {
           return '<button type="button" class="ac-item" data-ac="' + esc(b.nome) + '"><b>' + esc(b.nome) + '</b>' +
-            (b.grupo ? ' <span class="sub peq">' + esc(b.grupo) + '</span>' : '') + '</button>';
+            (b.grupo ? ' <span class="sub peq">' + esc(b.grupo) + '</span>' : '') + (b.video_url ? ' <span class="sub peq">' + ic('video', 'p') + '</span>' : '') + '</button>';
         }).join('');
         box.hidden = false;
       }
@@ -1170,6 +1173,7 @@
         if (e.target.dataset.c !== 'exercicio') return;
         var b = bibPorNome[e.target.value.trim().toLowerCase()];
         var box = e.target.closest('[data-ex]');
+        if (b && b.grupo) { var gi = $('[data-c=grupo]', box); if (gi && !gi.value) gi.value = b.grupo; }
         if (b && b.video_url) {
           var v = $('[data-c=video_url]', box);
           if (!v.value) v.value = b.video_url;
@@ -1316,6 +1320,25 @@
       $('#btnSalvar', el).onclick = function () {
         oferecerVideos().then(salvarAgora, function () { /* cancelou */ });
       };
+      // Todo exercício novo do treino entra na biblioteca (com vídeo e categoria); os que já existem só ganham o que faltava.
+      function registrarNaBiblioteca(lista, grupos) {
+        var n = 0, visto = {};
+        return lista.reduce(function (cadeia, x, i) {
+          return cadeia.then(function () {
+            var nome = String(x.exercicio || '').trim(), k = semAcento(nome);
+            if (!k || visto[k]) return;
+            visto[k] = true;
+            var ja = bib.filter(function (b) { return semAcento(b.nome) === k; })[0], grupo = grupos[i] || '';
+            if (!ja) {
+              return API.salvarBiblioteca({ nome: nome, grupo: grupo, video_url: x.video_url || '', instrucoes: '' }).then(function () { n++; }, function () { /* sem permissão: segue */ });
+            }
+            var novoV = !ja.video_url && x.video_url, novoG = !ja.grupo && grupo;
+            if (novoV || novoG) {
+              return API.salvarBiblioteca({ id: ja.id, nome: ja.nome, grupo: novoG ? grupo : ja.grupo, video_url: novoV ? x.video_url : ja.video_url, instrucoes: ja.instrucoes || '' }).then(function () {}, function () {});
+            }
+          });
+        }, Promise.resolve()).then(function () { return n; });
+      }
       function salvarAgora() {
         var btn = $('#btnSalvar', el);
         var dados = {
@@ -1331,7 +1354,14 @@
         }
         btn.disabled = true;
         alterado = false;
-        cfg.salvar(dados).catch(function (e) { btn.disabled = false; alterado = true; U.erro(e); });
+        var grupos = dados.exercicios.map(function (x) { return x.grupo || ''; });
+        dados.exercicios.forEach(function (x) { delete x.grupo; });
+        (MOD().biblioteca ? registrarNaBiblioteca(dados.exercicios, grupos) : Promise.resolve(0))
+          .then(function (n) {
+            if (n) U.toast(n === 1 ? '1 exercício novo foi para a biblioteca.' : n + ' exercícios novos foram para a biblioteca.', 'ok');
+            return cfg.salvar(dados);
+          })
+          .catch(function (e) { btn.disabled = false; alterado = true; U.erro(e); });
       }
 
       function avisoSaida(e) { if (alterado) { e.preventDefault(); e.returnValue = ''; } }
