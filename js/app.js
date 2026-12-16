@@ -796,6 +796,28 @@
     return '<div class="player' + (e.vertical ? ' vertical' : '') + '"><iframe src="' + esc(e.src) + '" title="Vídeo do exercício" loading="lazy" allowfullscreen ' +
       'allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>';
   }
+  // Vídeo "mínimo" dentro do cartão: miniatura + legenda; ao tocar, amplia o player ali mesmo
+  function videoMini(url, titulo) {
+    var u = urlSegura(url); if (!u) return '';
+    var e = embedDe(u), thumb = e && e.yt ? 'https://i.ytimg.com/vi/' + e.yt + '/mqdefault.jpg' : '';
+    return '<div class="vid-mini" data-vid-url="' + esc(u) + '"><button type="button" class="vid-mini-bt" data-vid-toggle aria-expanded="false">' +
+      '<span class="vid-thumb"' + (thumb ? ' style="background-image:url(' + esc(thumb) + ')"' : '') + '><span class="vid-play">' + ic('play', 'p') + '</span></span>' +
+      '<span class="cresce"><b>Vídeo do exercício</b><span class="sub peq" style="display:block">Toque para ampliar</span></span>' + ic('baixo', 'p') + '</button></div>';
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-vid-toggle]');
+    if (!b) return;
+    var box = b.closest('.vid-mini'), aberto = box.classList.toggle('aberto');
+    var area = box.querySelector('.vid-area');
+    if (aberto) {
+      if (!area) { area = document.createElement('div'); area.className = 'vid-area'; box.appendChild(area); }
+      area.innerHTML = playerHtml(box.getAttribute('data-vid-url'));
+    } else if (area) area.innerHTML = '';             // fechar também para o vídeo
+    b.setAttribute('aria-expanded', aberto ? 'true' : 'false');
+    var sub = b.querySelector('.sub'); if (sub) sub.textContent = aberto ? 'Toque para recolher' : 'Toque para ampliar';
+    if (aberto) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+
   // Aluno: vê o vídeo sem sair do app
   function verVideo(url, titulo) {
     return modal({ titulo: titulo || 'Vídeo', html: playerHtml(url), largo: true, botoes: [{ texto: 'Fechar', valor: null }] });
@@ -806,6 +828,56 @@
     ev.preventDefault();
     verVideo(b.getAttribute('data-video'), b.getAttribute('data-titulo'));
   });
+
+  /* ---------- Tutorial guiado: escurece a tela e destaca cada botão com uma seta ---------- */
+  function jaViuTour(chave) { try { return localStorage.getItem('tf_tour_' + chave) === '1'; } catch (e) { return true; } }
+  function marcarTour(chave) { try { localStorage.setItem('tf_tour_' + chave, '1'); } catch (e) { /* ignora */ } }
+  // passos: [{ alvo: 'seletor css', titulo, texto }]; passos cujo alvo não existe são pulados
+  function tour(passos, chave) {
+    if (document.getElementById('tourRaiz')) return Promise.resolve();
+    passos = passos.filter(function (p) { var el = document.querySelector(p.alvo); return el && el.offsetParent !== null; });
+    if (!passos.length) { if (chave) marcarTour(chave); return Promise.resolve(); }
+    return new Promise(function (resolve) {
+      var raiz = document.createElement('div'); raiz.id = 'tourRaiz'; raiz.className = 'tour';
+      raiz.innerHTML = '<div class="tour-bloqueio"></div><div class="tour-foco"></div><div class="tour-dica" role="dialog" aria-live="polite"></div>';
+      document.body.appendChild(raiz);
+      var foco = raiz.querySelector('.tour-foco'), dica = raiz.querySelector('.tour-dica'), i = 0, alvo = null;
+      function fim() {
+        window.removeEventListener('resize', posicionar); window.removeEventListener('scroll', posicionar, true);
+        raiz.remove(); if (chave) marcarTour(chave); resolve();
+      }
+      function posicionar() {
+        if (!alvo) return;
+        var r = alvo.getBoundingClientRect(), pad = 6, vw = window.innerWidth, vh = window.innerHeight;
+        foco.style.cssText = 'left:' + (r.left - pad) + 'px;top:' + (r.top - pad) + 'px;width:' + (r.width + pad * 2) + 'px;height:' + (r.height + pad * 2) + 'px';
+        var dh = dica.offsetHeight, w = Math.min(320, vw - 24);
+        dica.style.width = w + 'px';
+        var abaixo = r.bottom + pad + 16 + dh < vh - 8 || r.top - pad - 16 - dh < 8;
+        var topo = abaixo ? r.bottom + pad + 14 : r.top - pad - 14 - dh;
+        var esq = Math.max(12, Math.min(vw - w - 12, r.left + r.width / 2 - w / 2));
+        dica.style.left = esq + 'px'; dica.style.top = Math.max(8, topo) + 'px';
+        dica.classList.toggle('seta-cima', abaixo); dica.classList.toggle('seta-baixo', !abaixo);
+        dica.style.setProperty('--seta-x', Math.max(18, Math.min(w - 18, r.left + r.width / 2 - esq)) + 'px');
+      }
+      function mostrar() {
+        var p = passos[i]; alvo = document.querySelector(p.alvo);
+        if (!alvo) { return i < passos.length - 1 ? (i++, mostrar()) : fim(); }
+        alvo.scrollIntoView({ block: 'center', behavior: 'auto' });
+        var ultimo = i === passos.length - 1;
+        dica.innerHTML = '<div class="tour-titulo">' + esc(p.titulo) + '</div><div class="tour-texto">' + esc(p.texto) + '</div>' +
+          '<div class="tour-rodape"><span class="sub peq">' + (i + 1) + ' de ' + passos.length + '</span><span class="linha">' +
+          (ultimo ? '' : '<button type="button" class="btn btn-peq btn-fantasma" data-pular>Pular</button>') +
+          '<button type="button" class="btn btn-peq btn-primario" data-prox>' + (ultimo ? 'Entendi!' : 'Próximo') + '</button></span></div>';
+        setTimeout(posicionar, 30); posicionar();
+      }
+      raiz.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-prox]')) { if (i >= passos.length - 1) fim(); else { i++; mostrar(); } }
+        else if (ev.target.closest('[data-pular]')) fim();
+      });
+      window.addEventListener('resize', posicionar); window.addEventListener('scroll', posicionar, true);
+      mostrar();
+    });
+  }
 
   // Busca de vídeos no YouTube. Com chave da API (Configurações) usa a API oficial; sem chave tenta serviços públicos de busca.
   function buscaFetch(url) {
@@ -937,7 +1009,7 @@
     duracaoMin: duracaoMin, duracaoTxt: duracaoTxt, letraTreino: letraTreino, whatsLink: whatsLink, urlBase: urlBase, linkApp: linkApp, ehLinkPreview: ehLinkPreview,
     toast: toast, erro: erro, modal: modal, menu: menu, info: info, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
     montarChat: montarChat, bip: bip, recontar: recontar,
-    embedDe: embedDe, playerHtml: playerHtml, verVideo: verVideo, buscarVideos: buscarVideos, escolherVideo: escolherVideo, sugerirVideos: sugerirVideos
+    embedDe: embedDe, videoMini: videoMini, tour: tour, jaViuTour: jaViuTour, playerHtml: playerHtml, verVideo: verVideo, buscarVideos: buscarVideos, escolherVideo: escolherVideo, sugerirVideos: sugerirVideos
   };
   window.App = { ehEquipe: ehEquipe, iniciar: iniciar, recarregarConfig: recarregarConfig, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };
 })();

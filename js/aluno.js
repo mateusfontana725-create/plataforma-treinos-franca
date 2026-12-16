@@ -56,7 +56,7 @@
   }
   function linkVideo(e) {
     var u = U.urlSegura(e.video_url);
-    return u ? '<button type="button" class="btn btn-peq btn-primario" data-video="' + esc(u) + '" data-titulo="' + esc(e.exercicio || 'Vídeo') + '">' + ic('video', 'p') + 'Ver vídeo</button>' : '';
+    return u ? U.videoMini(u, e.exercicio) : '';
   }
   function sessaoAberta(sessoes) {
     return sessoes.filter(function (s) { return s.status === 'em_andamento' && U.duracaoMin(s.iniciado_em) < 240; })[0] || null;
@@ -221,8 +221,47 @@
         if (c) { catBiblioteca = c.dataset.cat; desenhar(); }
       };
       desenhar();
+
+      // primeiro acesso: tutorial com a tela escurecida e uma seta em cada botão
+      if (!U.jaViuTour('inicio_' + p.id)) setTimeout(function () { iniciarTour(false); }, 700);
     });
   }, AL);
+
+  function iniciarTour(manual) {
+    var id = eu().id;
+    if (manual) location.hash = '#/inicio';
+    setTimeout(function () {
+      U.tour([
+        { alvo: '.destaque-treino', titulo: 'Seu treino da vez', texto: 'Aqui aparece o próximo treino da sequência do seu professor. Toque em “Ver e começar” para treinar.' },
+        { alvo: '#abasInicio', titulo: 'Abas de treino', texto: 'Se você tem mais de um tipo de treino, troque de aba aqui. “Biblioteca” traz treinos prontos para escolher.' },
+        { alvo: '.semana', titulo: 'Sua semana', texto: 'Os dias que você treinou ficam marcados com ✓. Tente não quebrar a sequência!' },
+        { alvo: '#nav a[data-rota="/turma"]', titulo: 'Turma', texto: 'Veja quem da turma treinou e comemore com os colegas.' },
+        { alvo: '#nav a[data-rota="/historico"]', titulo: 'Histórico', texto: 'Todos os treinos que você já fez, com data e duração.' },
+        { alvo: '#nav a[data-rota="/chat"]', titulo: 'Fale com o professor', texto: 'Tire dúvidas e mande recados direto para o seu professor.' },
+        { alvo: '#nav a[data-rota="/cargas"]', titulo: 'Sua evolução', texto: 'Acompanhe suas cargas, recordes e seus testes físicos.' },
+        { alvo: '#btnPerfil, [data-rota="/perfil"], #btnMenu', titulo: 'Seu perfil', texto: 'Aqui você muda o tema, o tamanho das letras e a senha. Você pode rever este tutorial por lá.' }
+      ], 'inicio_' + id);
+    }, manual ? 500 : 0);
+  }
+  window.iniciarTourAluno = iniciarTour;
+
+  // tutorial rápido na primeira vez que abre um treino
+  function tourTreino(emSessao) {
+    var id = eu().id;
+    var chave = (emSessao ? 'sessao_' : 'treino_') + id;
+    if (U.jaViuTour(chave)) return;
+    setTimeout(function () {
+      U.tour(emSessao ? [
+        { alvo: '.series', titulo: 'Marque as séries', texto: 'Toque em cada número quando terminar a série. O descanso começa sozinho.' },
+        { alvo: '.vid-mini', titulo: 'Vídeo do exercício', texto: 'Quando houver vídeo, ele aparece aqui pequeno. Toque para ampliar e ver a execução.' },
+        { alvo: '#btnFinalizar', titulo: 'Terminou?', texto: 'Toque em Finalizar treino para registrar. Dá para cancelar pelo X no topo.' }
+      ] : [
+        { alvo: '.vid-mini', titulo: 'Vídeo do exercício', texto: 'Quando houver vídeo, ele aparece aqui pequeno. Toque para ampliar e ver a execução.' },
+        { alvo: '#btnIniciar', titulo: 'Começar o treino', texto: 'Toque aqui para iniciar. Seu professor é avisado e o cronômetro começa.' }
+      ], chave);
+    }, 600);
+  }
+  window.tourTreinoAluno = tourTreino;
 
   /* ================================================================
    * Detalhe do treino (do plano ou da biblioteca)
@@ -246,7 +285,7 @@
           '<div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e, modDe(t)) + '</div>' +
           (modDe(t).cargaSessao ? ultimoRecordeHtml(mapa[chaveEx(e.exercicio)]) : '') +
           (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') +
-          '</div>' + linkVideo(e) + '</div></div>';
+          '</div></div>' + linkVideo(e) + '</div>';
       }) +
       '<div style="position:sticky;bottom:calc(var(--nav-h) + 12px);margin-top:16px">' +
         (aberta && !o.ehDele(aberta)
@@ -255,6 +294,7 @@
             ? '<a class="btn btn-ok btn-bloco btn-grande" href="#/sessao/' + aberta.id + '">' + ic('play', 'p') + 'Continuar treino</a>'
             : '<button class="btn btn-primario btn-bloco btn-grande" id="btnIniciar">' + ic('play', 'p') + 'Iniciar treino</button>') +
       '</div></div>';
+    if (window.tourTreinoAluno) window.tourTreinoAluno(false);
     var b = $('#btnIniciar', el);
     if (b) b.onclick = function () {
       b.disabled = true; b.textContent = 'Iniciando...';
@@ -356,7 +396,7 @@
         var p = progresso[e.id];
         return '<div class="ex" data-ex="' + e.id + '"><div class="ex-cab"><button class="ex-num" data-feito style="border:0;cursor:pointer" aria-label="Marcar como feito">' + (i + 1) + '</button>' +
           '<div class="cresce"><div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e, modDe(treino)) + '</div>' +
-          (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') + '</div>' + linkVideo(e) + '</div>' +
+          (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') + '</div></div>' + linkVideo(e) +
           '<div class="series">' + p.series.map(function (ok, j) {
             return '<button class="serie ' + (ok ? 'ok' : '') + '" data-serie="' + j + '" aria-label="Série ' + (j + 1) + '">' + (ok ? '✓' : j + 1) + '</button>';
           }).join('') + '</div>' +
@@ -564,6 +604,7 @@
 
     function limparLocal() { try { localStorage.removeItem(chaveLocal); } catch (e) { /* ignora */ } }
     setModo(modo);
+    if (window.tourTreinoAluno) window.tourTreinoAluno(true);
 
     $('#btnFinalizar', el).onclick = function () {
       var feitos = atualizar(), total = treino.exercicios.length;
@@ -721,6 +762,7 @@
         (admin ? '' : '<div class="card"><h3>Instalar no celular</h3><p class="sub">' + (ios
           ? 'No Safari, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.'
           : 'No Chrome, toque no menu <b>⋮</b> e em <b>Instalar app</b> / <b>Adicionar à tela inicial</b>.') + '</p></div>') +
+        (admin ? '' : '<div class="card"><h3>Tutorial</h3><button class="btn" id="btnTour">' + ic('play', 'p') + 'Ver o tutorial de novo</button></div>') +
         '<div class="btns"><button class="btn" id="btnNotif">' + ic('sino', 'p') + 'Ativar notificações</button>' +
         '<button class="btn" id="btnSenhaP">' + ic('chave', 'p') + 'Trocar senha</button>' +
         '<button class="btn btn-perigo" id="btnSairP">' + ic('sair', 'p') + 'Sair</button></div></div>';
@@ -745,6 +787,10 @@
       $('#btnNotif', el).onclick = function () {
         if (!window.Notification) return U.toast('Seu navegador não suporta notificações aqui.', 'erro');
         Notification.requestPermission().then(function (r) { U.toast(r === 'granted' ? 'Notificações ativadas!' : 'Não autorizado.', r === 'granted' ? 'ok' : 'erro'); });
+      };
+      if ($('#btnTour', el)) $('#btnTour', el).onclick = function () {
+        ['inicio_', 'treino_', 'sessao_'].forEach(function (k) { try { localStorage.removeItem('tf_tour_' + k + eu().id); } catch (e) { /* ignora */ } });
+        window.iniciarTourAluno(true);
       };
       $('#btnSenhaP', el).onclick = function () { $('#btnMenu').click(); setTimeout(function () { var b = $('[data-senha]'); if (b) b.click(); }, 0); };
       $('#btnSairP', el).onclick = function () { $('#btnMenu').click(); setTimeout(function () { var b = $('[data-sair]'); if (b) b.click(); }, 0); };
