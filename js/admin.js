@@ -422,6 +422,15 @@
     });
   }
 
+  function modDeTreino(t) { return MODALIDADES[t.modalidade] ? t.modalidade : 'musculacao'; }
+  function filaDe(treinos, t) { return treinos.filter(function (x) { return modDeTreino(x) === modDeTreino(t); }); }
+  // lista os treinos agrupados por modalidade, mantendo a ordem de cada fila
+  function ordemPorFila(treinos) {
+    var r = [];
+    ORDEM_MOD.forEach(function (k) { treinos.forEach(function (t) { if (modDeTreino(t) === k) r.push(t); }); });
+    return r;
+  }
+
   function abaTreinos(el, aluno) {
     return API.listarTreinos(aluno.id).then(function (treinos) {
       var abasNomes = treinos.map(function (t) { return t.aba; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; });
@@ -431,9 +440,13 @@
           return '<button type="button" class="chip" style="cursor:pointer;color:var(--texto)" data-renaba="' + esc(n) + '">' + esc(n) + ' (' +
             treinos.filter(function (t) { return t.aba === n; }).length + ') ' + ic('editar', 'p') + '</button>';
         }).join('') + '</div>' : '') +
-        (treinos.length ? treinos.map(function (t, i) {
-          return '<div class="card ' + (t.ativo ? '' : 'inativo') + '" style="' + (t.ativo ? '' : 'opacity:.6') + '">' +
-            '<div class="card-titulo"><div class="letra" aria-hidden="true">' + esc(U.letraTreino(t.nome, i)) + '</div>' +
+        (treinos.length ? ordemPorFila(treinos).map(function (t, i) {
+          var fila = filaDe(treinos, t), posFila = fila.indexOf(t) + 1;
+          return (posFila === 1 ? '<h3 class="titulo-fila">' + esc(MODALIDADES[modDeTreino(t)].curto || MODALIDADES[modDeTreino(t)].nome) +
+              ' <span class="sub peq">' + fila.length + (fila.length === 1 ? ' treino' : ' treinos') + ' · o aluno segue esta ordem' +
+              U.info('Cada tipo de treino tem a sua fila. Quando o aluno termina um, o próximo daquela fila passa a ser o destaque dele. Use “Mover para cima/baixo” para mudar a ordem dentro do tipo.') + '</span></h3>' : '') +
+          '<div class="card ' + (t.ativo ? '' : 'inativo') + '" style="' + (t.ativo ? '' : 'opacity:.6') + '">' +
+            '<div class="card-titulo"><div class="letra" aria-hidden="true" title="Posição na fila">' + posFila + 'º</div>' +
               '<div class="cresce"><h3>' + esc(t.nome) + (t.ativo ? '' : ' <span class="badge">Oculto do aluno</span>') +
               (t.aba ? ' <span class="badge badge-acento">Aba: ' + esc(t.aba) + '</span>' : '') + '</h3>' +
               '<div class="sub peq">' + t.exercicios.length + ' exercício(s) · atualizado ' + U.relativo(t.atualizado_em) + '</div></div></div>' +
@@ -468,9 +481,12 @@
             return API.salvarTreino(d).then(recarregar).catch(U.erro);
           }
           if (ac === 'subir' || ac === 'descer') {
+            // troca de lugar com o vizinho da MESMA modalidade; as outras filas não mudam
+            var fila = filaDe(treinos, t), k = fila.indexOf(t), viz = fila[ac === 'subir' ? k - 1 : k + 1];
+            if (!viz) return;
             var ids = treinos.map(function (x) { return x.id; });
-            var j = ac === 'subir' ? i - 1 : i + 1;
-            ids[i] = ids[j]; ids[j] = t.id;
+            var a = ids.indexOf(t.id), b = ids.indexOf(viz.id);
+            ids[a] = viz.id; ids[b] = t.id;
             return API.reordenarTreinos(ids).then(recarregar).catch(U.erro);
           }
           if (ac === 'aba') {
@@ -484,7 +500,7 @@
       }
       $$('[data-mais]', el).forEach(function (b) {
         b.onclick = function () {
-          var t = porId[b.dataset.mais], i = treinos.indexOf(t);
+          var t = porId[b.dataset.mais], fila = filaDe(treinos, t), i = fila.indexOf(t);
           var itens = [
             { texto: 'Duplicar', icone: 'copiar', valor: 'duplicar' },
             { texto: 'Copiar para outro aluno', icone: 'alunos', valor: 'enviar' },
@@ -493,7 +509,7 @@
             { texto: 'Mudar de aba', valor: 'aba' }
           ];
           if (i > 0) itens.push({ texto: 'Mover para cima', icone: 'cima', valor: 'subir' });
-          if (i < treinos.length - 1) itens.push({ texto: 'Mover para baixo', icone: 'baixo', valor: 'descer' });
+          if (i < fila.length - 1) itens.push({ texto: 'Mover para baixo', icone: 'baixo', valor: 'descer' });
           itens.push({ texto: 'Excluir treino', icone: 'lixo', perigo: true, valor: 'excluir' });
           U.menu(t.nome, itens).then(function (ac) { if (ac) executar(ac, t); });
         };

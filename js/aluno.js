@@ -106,13 +106,18 @@
       var noMes = concluidas.filter(function (s) { return new Date(s.iniciado_em) >= mes; }).length;
       var seq = sequencia(sessoes);
       // sugere o próximo treino da sequência (depois do último treino do plano concluído)
-      var sugerido = null;
-      if (treinos.length) {
-        var ids = treinos.map(function (t) { return t.id; });
-        var ult = concluidas.filter(function (s) { return s.treino_id && ids.indexOf(s.treino_id) >= 0; })[0];   // último treino do plano que ele terminou
-        var idx = ult ? ids.indexOf(ult.treino_id) : -1;
-        sugerido = treinos[(idx + 1) % treinos.length];
-      }
+      // cada modalidade tem a sua fila: o próximo é o seguinte ao último concluído DESSA modalidade
+      var filas = [], proximos = {};
+      var ids = treinos.map(function (t) { return t.id; });
+      window.ORDEM_MODALIDADES.forEach(function (k) {
+        var fila = treinos.filter(function (t) { return (window.MODALIDADES[t.modalidade] ? t.modalidade : 'musculacao') === k; });
+        if (!fila.length) return;
+        var filaIds = fila.map(function (t) { return t.id; });
+        var ult = concluidas.filter(function (s) { return s.treino_id && filaIds.indexOf(s.treino_id) >= 0; })[0];
+        var idx = ult ? filaIds.indexOf(ult.treino_id) : -1;
+        proximos[fila[(idx + 1) % fila.length].id] = true;
+        filas.push({ mod: k, itens: fila, proximo: fila[(idx + 1) % fila.length] });
+      });
       var hora = new Date().getHours();
       var saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
 
@@ -132,21 +137,22 @@
         return '<a class="treino-card" href="#/treino/' + t.id + '"><div class="linha nowrap"><div class="letra">' + esc(U.letraTreino(t.nome, i)) + '</div>' +
           '<div class="cresce"><div class="titulo trunc"><b>' + esc(t.nome) + '</b></div><div class="sub peq">' + t.exercicios.length + ' exercícios' +
           (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div></div>' +
-          (sugerido && sugerido.id === t.id && !aberta ? '<span class="badge badge-acento">Próximo</span>' : '') + ic('direita', 'p chevron') + '</div></a>';
+          (proximos[t.id] && !aberta ? '<span class="badge badge-acento">Próximo</span>' : '') + ic('direita', 'p chevron') + '</div></a>';
       }
 
-      // destaque: o treino da vez na sequência (os outros continuam à escolha, logo abaixo)
+      // destaques: um cartão por modalidade com o próximo treino da fila dela
       function destaqueHtml() {
-        if (!sugerido || aberta) return '';
-        var pos = treinos.indexOf(sugerido), M = window.MODALIDADES[sugerido.modalidade] || window.MODALIDADES.musculacao;
-        var ultimaVez = concluidas.filter(function (s) { return s.treino_id === sugerido.id; })[0];
-        return '<a class="destaque-treino" href="#/treino/' + sugerido.id + '"><div class="sub peq" style="color:inherit;opacity:.85">' + ic('play', 'p') +
-          ' Treino da vez' + (treinos.length > 1 ? ' · ' + (pos + 1) + ' de ' + treinos.length : '') + '</div>' +
-          '<div class="dt-nome">' + esc(sugerido.nome) + '</div>' +
-          '<div class="dt-info">' + esc(M.nome) + ' · ' + sugerido.exercicios.length + ' ' + (sugerido.exercicios.length === 1 ? M.item.toLowerCase() : M.itens) +
-          (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div>' +
-          '<span class="btn btn-grande btn-bloco dt-btn">Ver e começar' + ic('direita', 'p') + '</span></a>' +
-          (treinos.length > 1 ? '<p class="sub peq" style="margin:6px 4px 0">Quer fazer outro hoje? Escolha em “Outros treinos” abaixo.</p>' : '');
+        if (!filas.length || aberta) return '';
+        return filas.map(function (f) {
+          var s0 = f.proximo, M = window.MODALIDADES[f.mod];
+          var ultimaVez = concluidas.filter(function (s) { return s.treino_id === s0.id; })[0];
+          return '<a class="destaque-treino" href="#/treino/' + s0.id + '"><div class="sub peq" style="color:inherit;opacity:.85">' + ic('play', 'p') +
+            ' Próximo treino de ' + esc(M.curto || M.nome) + (f.itens.length > 1 ? ' · ' + (f.itens.indexOf(s0) + 1) + ' de ' + f.itens.length : '') + '</div>' +
+            '<div class="dt-nome">' + esc(s0.nome) + '</div>' +
+            '<div class="dt-info">' + s0.exercicios.length + ' ' + (s0.exercicios.length === 1 ? M.item.toLowerCase() : M.itens) +
+            (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div>' +
+            '<span class="btn btn-grande btn-bloco dt-btn">Ver e começar' + ic('direita', 'p') + '</span></a>';
+        }).join('') + (treinos.length > filas.length ? '<p class="sub peq" style="margin:-4px 4px 12px">Quer fazer outro treino hoje? Escolha em “Outros treinos” abaixo.</p>' : '');
       }
 
       function painel() {
@@ -181,7 +187,7 @@
           (seq > 1 ? '<span class="badge badge-acento">' + ic('fogo', 'p') + seq + ' semanas seguidas</span>' : '') + '</div>' + semanaHtml(sessoes) +
           '<div class="linha mt sub peq"><span><b style="color:var(--texto)">' + noMes + '</b> treino(s) este mês</span><span>·</span><span><b style="color:var(--texto)">' + concluidas.length + '</b> no total</span></div></div>' +
         (perfil.observacoes ? '<div class="msg msg-aviso mb"><b>Recado do professor:</b> ' + esc(perfil.observacoes) + '</div>' : '') +
-        '<div class="linha entre"><h2 style="margin:6px 0 10px">' + (sugerido && !aberta && treinos.length > 1 ? 'Outros treinos' : abas.length > 1 ? 'Treinar' : 'Meus treinos') + '</h2>' +
+        '<div class="linha entre"><h2 style="margin:6px 0 10px">' + (filas.length && !aberta && treinos.length > 1 ? 'Outros treinos' : abas.length > 1 ? 'Treinar' : 'Meus treinos') + '</h2>' +
           (treinos.length ? '<button class="btn btn-peq btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + '</button>' : '') + '</div>' +
         '<div id="abasInicio"></div><div id="painelInicio"></div></div>';
 

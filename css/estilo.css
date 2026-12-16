@@ -493,3 +493,6 @@ html[data-tema="claro"] .modal-fundo { background: rgba(20, 28, 48, .45); }
 .destaque-treino .dt-nome{font-size:1.4rem;font-weight:900;margin:6px 0 2px;overflow-wrap:anywhere}
 .destaque-treino .dt-info{font-size:.85rem;opacity:.9;margin-bottom:12px}
 .destaque-treino .dt-btn{background:var(--acento-txt);color:var(--acento);justify-content:center;font-weight:800}
+
+.titulo-fila{margin:18px 0 8px;font-size:1rem}
+.titulo-fila .sub{font-weight:400}
