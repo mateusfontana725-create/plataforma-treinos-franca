@@ -12,6 +12,7 @@
    * Utilidades
    * ================================================================ */
   var ICONES = {
+    dinheiro: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.5-.8-1.5-1.2-2.8-1.2-1.7 0-2.8.8-2.8 2s1 1.6 2.8 2 2.8.8 2.8 2-1.100 2-2.800 2c-1.300 0-2.300-.4-2.800-1.200M12 6.500V8m0 8v1.500"/>',
     casa: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
     alunos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.8 4.5 4.5"/>',
     haltere: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
@@ -349,19 +350,19 @@
   function itensNav(p) {
     if (p.papel === 'admin') {
       return [
-        ['/painel', 'casa', 'Painel'], ['/acompanhamento', 'grafico', 'Acompanhar'], ['/alunos', 'alunos', 'Alunos'], ['/turmas', 'turma', 'Turmas'], ['/professores', 'usuario', 'Equipe'],
-        ['/mensagens', 'chat', 'Mensagens', 'mensagens'], ['/modelos', 'livro', 'Biblioteca']
+        ['/painel', 'casa', 'Painel'], ['/acompanhamento', 'grafico', 'Acompanhar'], ['/financeiro', 'dinheiro', 'Financeiro'], ['/alunos', 'alunos', 'Alunos'], ['/turmas', 'turma', 'Turmas'], ['/professores', 'usuario', 'Equipe'],
+        ['/mensagens', 'chat', 'Mensagens', 'mensagens'], ['/modelos', 'livro', 'Treinos prontos']
       ];
     }
     if (p.papel === 'professor') {
       return [
-        ['/painel', 'casa', 'Painel'], ['/acompanhamento', 'grafico', 'Acompanhar'], ['/alunos', 'alunos', 'Meus alunos'], ['/turmas', 'turma', 'Turmas'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
-        ['/modelos', 'livro', 'Biblioteca'], ['/notificacoes', 'sino', 'Avisos', 'notificacoes']
+        ['/painel', 'casa', 'Painel'], ['/acompanhamento', 'grafico', 'Acompanhar'], ['/financeiro', 'dinheiro', 'Financeiro'], ['/alunos', 'alunos', 'Meus alunos'], ['/turmas', 'turma', 'Turmas'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
+        ['/modelos', 'livro', 'Treinos prontos'], ['/notificacoes', 'sino', 'Avisos', 'notificacoes']
       ];
     }
     return [
       ['/inicio', 'casa', 'Início'], ['/turma', 'turma', 'Turma'], ['/historico', 'historico', 'Histórico'], ['/chat', 'chat', 'Professor', 'mensagens'],
-      ['/cargas', 'trofeu', 'Evolução']
+      ['/cargas', 'trofeu', 'Evolução'], ['/pagamento', 'dinheiro', 'Pagamento']
     ];
   }
 
@@ -376,7 +377,7 @@
       '<header class="topo"><div class="topo-int">' +
         '<div class="marca">' + nome + (p.papel === 'admin' ? '<small>ADMIN</small>' : p.papel === 'professor' ? '<small>PROFESSOR</small>' : '') + '</div>' +
         '<a class="btn-icone" href="#/notificacoes" aria-label="Notificações">' + ic('sino') + '<span class="contador oculto" data-cont="notificacoes"></span></a>' +
-        '<button class="btn-icone" id="btnMenu" type="button" aria-label="Menu">' + ic('usuario') + '</button>' +
+        '<button class="btn-icone" id="btnMenu" type="button" aria-label="Menu">' + ic('menu') + '<span class="contador oculto" data-cont="mensagens"></span></button>' +
       '</div></header>' +
       '<div class="layout">' +
         '<nav class="nav" id="nav">' + itensNav(p).map(function (it) {
@@ -397,26 +398,41 @@
     });
   }
 
+  // Menu (hambúrguer): tudo num só lugar — navegação, atalhos e a conta.
   function abrirMenu(e) {
-    e.stopPropagation();
-    var velho = $('.menu-suspenso');
+    if (e) e.stopPropagation();
+    var velho = $('.drawer-fundo');
     if (velho) { velho.remove(); return; }
-    var p = API.perfil();
-    var m = document.createElement('div');
-    m.className = 'menu-suspenso';
-    m.innerHTML = '<div class="info"><b>' + esc(p.nome) + '</b><div class="sub peq">' + ({ admin: 'Administrador', professor: 'Professor · ' + esc(p.usuario) }[p.papel] || esc(p.usuario)) + '</div></div>' +
-      (p.papel === 'admin'
-        ? '<a href="#/configuracoes">' + ic('engrenagem') + 'Configurações</a>' : '') +
-      (p.papel !== 'aluno' ? '<a href="#/modelos">' + ic('livro') + 'Treinos prontos</a><a href="#/biblioteca">' + ic('haltere') + 'Biblioteca de exercícios</a>' : '') +
-      '<a href="#/perfil">' + ic('usuario') + 'Meu perfil</a>' +
-      '<button type="button" data-senha>' + ic('chave') + 'Trocar minha senha</button>' +
-      '<button type="button" data-notif>' + ic('sino') + 'Ativar notificações</button>' +
-      '<button type="button" data-sair>' + ic('sair') + 'Sair</button>';
-    document.body.appendChild(m);
-    function fechar() { m.remove(); document.removeEventListener('click', fora); }
-    function fora(ev) { if (!m.contains(ev.target)) fechar(); }
-    setTimeout(function () { document.addEventListener('click', fora); });
-    m.onclick = function (ev) {
+    var p = API.perfil(), eq = p.papel !== 'aluno';
+    var atual = (location.hash || '#/').slice(1);
+    var link = function (rota, icone, texto, cont) {
+      return '<a href="#' + rota + '" class="' + (atual === rota || atual.indexOf(rota + '/') === 0 ? 'ativo' : '') + '">' + ic(icone) + '<span>' + texto + '</span>' +
+        (cont ? '<span class="contador contador-inline oculto" data-cont="' + cont + '"></span>' : '') + '</a>';
+    };
+    var itens = itensNav(p).filter(function (it) { return it[0] !== '/notificacoes'; }).map(function (it) { return link(it[0], it[1], it[2], it[3]); }).join('');
+    var rotasNav = itensNav(p).map(function (it) { return it[0]; });
+    var extras = (eq && rotasNav.indexOf('/modelos') < 0 ? link('/modelos', 'livro', 'Treinos prontos') : '') +
+      (eq ? link('/biblioteca', 'haltere', 'Biblioteca de exercícios') : '') +
+      (p.papel === 'admin' ? link('/configuracoes', 'engrenagem', 'Configurações') : '') +
+      link('/notificacoes', 'sino', 'Avisos', 'notificacoes');
+    var fundo = document.createElement('div');
+    fundo.className = 'drawer-fundo';
+    fundo.innerHTML = '<aside class="drawer" role="dialog" aria-label="Menu">' +
+      '<div class="drawer-topo"><div class="linha nowrap" style="gap:10px;min-width:0">' + avatar(p.nome) +
+        '<div style="min-width:0"><b class="trunc" style="display:block">' + esc(p.nome) + '</b><div class="sub peq">' + ({ admin: 'Administrador', professor: 'Professor' }[p.papel] || 'Aluno') + ' · ' + esc(p.usuario || '') + '</div></div></div>' +
+        '<button type="button" class="btn-icone" data-fechar aria-label="Fechar menu">' + ic('x') + '</button></div>' +
+      '<div class="drawer-lista">' + itens + '<div class="drawer-sep"></div>' + extras +
+        '<div class="drawer-sep"></div>' + link('/perfil', 'usuario', 'Meu perfil') +
+        '<button type="button" data-senha>' + ic('chave') + '<span>Trocar minha senha</span></button>' +
+        '<button type="button" data-notif>' + ic('sino') + '<span>Ativar notificações</span></button>' +
+        '<button type="button" data-sair style="color:var(--erro)">' + ic('sair') + '<span>Sair</span></button></div></aside>';
+    document.body.appendChild(fundo);
+    pintarContadores();
+    function fechar() { fundo.remove(); document.removeEventListener('keydown', tecla); }
+    function tecla(ev) { if (ev.key === 'Escape') fechar(); }
+    document.addEventListener('keydown', tecla);
+    fundo.onclick = function (ev) {
+      if (ev.target === fundo || ev.target.closest('[data-fechar]')) return fechar();
       if (ev.target.closest('a')) return fechar();
       if (ev.target.closest('[data-sair]')) { fechar(); sair(); }
       if (ev.target.closest('[data-senha]')) { fechar(); trocarSenha(); }
@@ -514,6 +530,7 @@
       return '/notificacoes';
     }
     if (n.tipo === 'mensagem') return '/chat';
+    if (n.tipo === 'pagamento' || n.tipo === 'pagamento_lembrete') return '/pagamento';
     return '/inicio';
   }
 
@@ -553,7 +570,7 @@
   /* ================================================================
    * Telas comuns: notificações e chat
    * ================================================================ */
-  var ICONE_NOTIF = { inatividade: 'relogio', treino_iniciado: 'play', treino_concluido: 'check', mensagem: 'chat', treino_atualizado: 'haltere' };
+  var ICONE_NOTIF = { pagamento: 'dinheiro', pagamento_lembrete: 'dinheiro', inatividade: 'relogio', treino_iniciado: 'play', treino_concluido: 'check', mensagem: 'chat', treino_atualizado: 'haltere' };
 
   rota('/notificacoes', function (el) {
     function desenhar() {

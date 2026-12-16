@@ -409,6 +409,27 @@
         return sb.rpc('gerar_alertas_inatividade', { p_dias: dias }).then(ok);
       },
 
+      /* ---- Pagamentos ---- */
+      listarFinanceiro: function () {
+        return Promise.all([
+          sb.from('perfis').select('*').eq('papel', 'aluno').eq('pendente', false).order('nome').then(ok),
+          sb.from('pagamentos').select('*').order('pago_em', { ascending: false }).limit(1000).then(ok)
+        ]).then(function (r) { return { alunos: r[0], pagamentos: r[1] }; });
+      },
+      listarPagamentos: function (alunoId) {
+        return sb.from('pagamentos').select('*').eq('aluno_id', alunoId).order('pago_em', { ascending: false }).limit(100).then(ok);
+      },
+      registrarPagamento: function (d) {
+        return sb.rpc('registrar_pagamento', { p_aluno: d.aluno_id, p_valor: d.valor === '' || d.valor === undefined ? null : d.valor, p_pago_em: d.pago_em || null, p_valido_ate: d.valido_ate, p_obs: d.observacao || '' }).then(ok);
+      },
+      ajustarFinanceiro: function (alunoId, d) {
+        return sb.rpc('ajustar_financeiro', { p_aluno: alunoId, p_pago_ate: d.pago_ate || null, p_valor_mensal: d.valor_mensal === '' || d.valor_mensal === undefined ? null : d.valor_mensal }).then(ok);
+      },
+      excluirPagamento: function (id) { return sb.rpc('excluir_pagamento', { p_id: id }).then(ok); },
+      salvarPix: function (d) { return sb.rpc('salvar_pix', { p_chave: d.chave || '', p_obs: d.obs || '' }).then(ok); },
+      meuPagamento: function () { return sb.rpc('meu_pagamento').then(ok); },
+      lembrarPagamento: function () { return sb.rpc('lembrar_pagamento').then(ok); },
+
       /* ---- Mensagens ---- */
       listarMensagens: function (alunoId) {
         return sb.from('mensagens').select('*').eq('aluno_id', alunoId).order('criado_em').limit(500).then(ok);
@@ -881,6 +902,20 @@
         try { id = sessionStorage.getItem(CHAVE_SESSAO); } catch (e) { /* ignora */ }
         var db = ler();
         detectarMudancas(db);
+        // biblioteca: todo exercício já usado em treino (musculação/funcional) passa a existir nela, com o último vídeo
+        try {
+          var modDe = {}; db.treinos.forEach(function (t) { modDe[t.id] = t.modalidade || 'musculacao'; });
+          var chaves = {}; db.biblioteca.forEach(function (b) { chaves[semAcentoG(b.nome)] = b; });
+          var dono = (db.perfis.filter(function (x) { return x.papel === 'admin'; })[0] || {}).id || null, mudou = false;
+          (db.treino_exercicios || []).forEach(function (x) {
+            var nome = String(x.exercicio || '').trim(), k = semAcentoG(nome);
+            if (!k || (modDe[x.treino_id] !== 'musculacao' && modDe[x.treino_id] !== 'funcional')) return;
+            var b = chaves[k];
+            if (!b) { b = { id: uuid(), nome: nome, grupo: '', video_url: x.video_url || '', instrucoes: '', criado_em: agoraISO(), dono_id: dono }; db.biblioteca.push(b); chaves[k] = b; mudou = true; }
+            else if (!b.video_url && x.video_url) { b.video_url = x.video_url; mudou = true; }
+          });
+          if (mudou) gravar(db);
+        } catch (e) { /* migração opcional */ }
         var p = id && perfilPorId(db, id);
         perfil = p ? copia(p) : null;
         return atraso(perfil);
@@ -1310,6 +1345,79 @@
             n++;
           });
           return n;
+        }, true);
+      },
+
+      /* ---- Pagamentos ---- */
+      listarFinanceiro: function () {
+        return exec(function (db) {
+          exigirEquipe();
+          var alunos = db.perfis.filter(function (p) { return p.papel === 'aluno' && !p.pendente && gerencia(p.id); }), ids = {};
+          alunos.forEach(function (a) { ids[a.id] = true; });
+          return { alunos: alunos, pagamentos: (db.pagamentos || []).filter(function (x) { return ids[x.aluno_id]; }).sort(function (a, b) { return b.pago_em.localeCompare(a.pago_em); }) };
+        });
+      },
+      listarPagamentos: function (alunoId) {
+        return exec(function (db) {
+          if (!(alunoId === perfil.id || gerencia(alunoId))) return [];
+          return (db.pagamentos || []).filter(function (x) { return x.aluno_id === alunoId; }).sort(function (a, b) { return b.pago_em.localeCompare(a.pago_em); });
+        });
+      },
+      registrarPagamento: function (d) {
+        return exec(function (db) {
+          exigirEquipe(); exigirGerencia(d.aluno_id);
+          if (!d.valido_ate) throw new Error('Informe a data de validade.');
+          db.pagamentos = db.pagamentos || [];
+          var v = d.valor === '' || d.valor === undefined || d.valor === null ? null : Number(d.valor);
+          db.pagamentos.push({ id: uuid(), aluno_id: d.aluno_id, valor: v, pago_em: d.pago_em || new Date().toISOString().slice(0, 10), valido_ate: d.valido_ate, observacao: String(d.observacao || '').slice(0, 300), registrado_por: perfil.id, criado_em: agoraISO() });
+          perfilPorId(db, d.aluno_id).pago_ate = d.valido_ate;
+          notificarAluno(db, d.aluno_id, 'pagamento', 'Pagamento confirmado ✅', 'Seu treino está liberado até ' + d.valido_ate.split('-').reverse().join('/') + '.');
+        }, true);
+      },
+      ajustarFinanceiro: function (alunoId, d) {
+        return exec(function (db) {
+          exigirEquipe(); exigirGerencia(alunoId);
+          var a = perfilPorId(db, alunoId);
+          a.pago_ate = d.pago_ate || null;
+          a.valor_mensal = d.valor_mensal === '' || d.valor_mensal === undefined || d.valor_mensal === null ? null : Number(d.valor_mensal);
+        }, true);
+      },
+      excluirPagamento: function (id) {
+        return exec(function (db) {
+          exigirEquipe();
+          var p = (db.pagamentos || []).filter(function (x) { return x.id === id; })[0];
+          if (!p) return;
+          exigirGerencia(p.aluno_id);
+          db.pagamentos = db.pagamentos.filter(function (x) { return x.id !== id; });
+          var resto = db.pagamentos.filter(function (x) { return x.aluno_id === p.aluno_id; }).map(function (x) { return x.valido_ate; }).sort();
+          perfilPorId(db, p.aluno_id).pago_ate = resto.length ? resto[resto.length - 1] : null;
+        }, true);
+      },
+      salvarPix: function (d) {
+        return exec(function (db) {
+          exigirEquipe();
+          var p = perfilPorId(db, perfil.id);
+          p.pix_chave = String(d.chave || '').trim().slice(0, 200); p.pix_obs = String(d.obs || '').trim().slice(0, 500);
+        }, true);
+      },
+      meuPagamento: function () {
+        return exec(function (db) {
+          var eu = perfilPorId(db, perfil.id) || {};
+          var rec = perfilPorId(db, eu.professor_id);
+          if (!rec || !rec.pix_chave) rec = db.perfis.filter(function (x) { return x.papel === 'admin' && x.ativo && x.pix_chave; })[0] || {};
+          return { pago_ate: eu.pago_ate || null, valor_mensal: eu.valor_mensal === undefined ? null : eu.valor_mensal, pix_chave: rec.pix_chave || '', pix_obs: rec.pix_obs || '', recebedor: rec.nome || '',
+            historico: (db.pagamentos || []).filter(function (x) { return x.aluno_id === perfil.id; }).sort(function (a, b) { return b.pago_em.localeCompare(a.pago_em); }).slice(0, 12) };
+        });
+      },
+      lembrarPagamento: function () {
+        return exec(function (db) {
+          var eu = perfilPorId(db, perfil.id);
+          if (!eu || eu.papel !== 'aluno' || !eu.pago_ate) return;
+          var d = Math.round((new Date(eu.pago_ate + 'T12:00:00') - new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00')) / 86400000);
+          if (d > 3) return;
+          var corte = new Date(Date.now() - 4 * 86400000).toISOString();
+          if (db.notificacoes.some(function (n) { return n.destinatario_id === perfil.id && n.tipo === 'pagamento_lembrete' && n.criado_em > corte; })) return;
+          notificarAluno(db, perfil.id, 'pagamento_lembrete', d < 0 ? 'Mensalidade vencida' : d === 0 ? 'Sua mensalidade vence hoje' : 'Sua mensalidade vence em ' + d + ' dia(s)', 'Veja o PIX e a validade na aba Pagamento.');
         }, true);
       },
 

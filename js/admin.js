@@ -315,6 +315,156 @@
     });
   }, A);
 
+
+  /* ================================================================
+   * Financeiro (equipe)
+   * ================================================================ */
+  var FILTROS_FIN = [['todos', 'Todos'], ['vencido', 'Vencidos'], ['logo', 'Vencem logo'], ['ok', 'Em dia'], ['sem', 'Sem validade']];
+
+  function modalPagamento(a) {
+    var F = window.Fin;
+    var padrao = F.proximaValidade(a.pago_ate);
+    return U.modal({
+      titulo: 'Marcar como pago · ' + a.nome.split(' ')[0],
+      html: '<form class="campos">' +
+        '<div><label>Valor pago (R$)</label><input name="valor" inputmode="decimal" value="' + esc(a.valor_mensal ? String(a.valor_mensal).replace('.', ',') : '') + '" placeholder="Ex.: 100,00"></div>' +
+        '<div><label>Data do pagamento</label><input type="date" name="pago_em" value="' + F.hoje() + '"></div>' +
+        '<div class="inteiro"><label>Treino válido até</label><input type="date" name="valido_ate" value="' + padrao + '">' +
+          '<div class="btns mt0" style="margin-top:6px"><button type="button" class="btn btn-peq" data-mes="1">+1 mês</button><button type="button" class="btn btn-peq" data-mes="3">+3 meses</button><button type="button" class="btn btn-peq" data-mes="12">+1 ano</button></div></div>' +
+        '<div class="inteiro"><label>Observação (opcional)</label><input name="observacao" maxlength="300" placeholder="Ex.: pago em dinheiro"></div></form>',
+      aoAbrir: function (m) {
+        $$('[data-mes]', m).forEach(function (b) {
+          b.onclick = function () {
+            var campo = $('[name=valido_ate]', m), base = campo.value && F.dias(campo.value) > 0 ? campo.value : F.hoje();
+            campo.value = F.addMes(a.pago_ate && F.dias(a.pago_ate) > 0 && campo.value === padrao ? a.pago_ate : base, Number(b.dataset.mes));
+          };
+        });
+      },
+      botoes: [{ texto: 'Cancelar', valor: null }, {
+        texto: 'Confirmar pagamento', classe: 'btn-primario', acao: function (m) {
+          var v = U.valoresForm($('form', m));
+          if (!v.valido_ate) { U.toast('Informe até quando o treino vale.', 'erro'); return false; }
+          var valor = F.numero(v.valor);
+          return API.registrarPagamento({ aluno_id: a.id, valor: valor, pago_em: v.pago_em, valido_ate: v.valido_ate, observacao: v.observacao }).then(function () {
+            if (valor && !a.valor_mensal) return API.ajustarFinanceiro(a.id, { pago_ate: v.valido_ate, valor_mensal: valor });
+          });
+        }
+      }]
+    });
+  }
+
+  function modalAjustarFin(a, pagamentos) {
+    var F = window.Fin;
+    return U.modal({
+      titulo: 'Validade e valor · ' + a.nome.split(' ')[0],
+      html: '<form class="campos"><div><label>Treino válido até</label><input type="date" name="pago_ate" value="' + esc(a.pago_ate || '') + '"></div>' +
+        '<div><label>Mensalidade (R$)</label><input name="valor_mensal" inputmode="decimal" value="' + esc(a.valor_mensal ? String(a.valor_mensal).replace('.', ',') : '') + '" placeholder="Ex.: 100,00"></div></form>' +
+        '<h3 style="margin:16px 0 6px">Pagamentos registrados</h3>' +
+        (pagamentos.length ? '<div class="lista">' + pagamentos.slice(0, 12).map(function (x) {
+          return '<div class="item"><div class="cresce"><b>' + (esc(F.moeda(x.valor)) || 'Sem valor') + '</b><div class="sub peq">Pago em ' + U.dataBR(x.pago_em) + ' · válido até ' + U.dataBR(x.valido_ate) + (x.observacao ? ' · ' + esc(x.observacao) : '') + '</div></div>' +
+            '<button type="button" class="btn btn-peq btn-perigo" data-delpag="' + x.id + '" aria-label="Excluir pagamento">' + ic('lixo', 'p') + '</button></div>';
+        }).join('') + '</div>' : '<p class="sub">Nenhum pagamento registrado.</p>'),
+      aoAbrir: function (m) {
+        $$('[data-delpag]', m).forEach(function (b) {
+          b.onclick = function () {
+            U.confirmar('Excluir pagamento', 'Excluir este registro? A validade volta para a do pagamento anterior.', 'Excluir', true).then(function (ok) {
+              if (!ok) return;
+              API.excluirPagamento(b.dataset.delpag).then(function () { U.toast('Pagamento excluído.', 'ok'); $('[data-fechar]', m).click(); }).catch(U.erro);
+            });
+          };
+        });
+      },
+      botoes: [{ texto: 'Fechar', valor: null }, {
+        texto: 'Salvar', classe: 'btn-primario', acao: function (m) {
+          var v = U.valoresForm($('form', m));
+          return API.ajustarFinanceiro(a.id, { pago_ate: v.pago_ate || null, valor_mensal: F.numero(v.valor_mensal) });
+        }
+      }]
+    });
+  }
+
+  function modalMeuPix() {
+    return API.obterPerfil(API.perfil().id).then(function (eu) {
+      return U.modal({
+        titulo: 'Meu PIX / forma de pagamento',
+        html: '<p class="sub mb">É isto que seus alunos veem na aba Pagamento.</p><form>' +
+          '<label>Chave PIX</label><input name="chave" maxlength="200" value="' + esc(eu.pix_chave || '') + '" placeholder="CPF, e-mail, telefone ou chave aleatória" autocomplete="off">' +
+          '<label>Outras formas / instruções</label><textarea name="obs" maxlength="500" placeholder="Ex.: Favorecido: Fulano. Também aceito dinheiro e cartão. Pagar até o dia 10.">' + esc(eu.pix_obs || '') + '</textarea></form>',
+        botoes: [{ texto: 'Cancelar', valor: null }, { texto: 'Salvar', classe: 'btn-primario', acao: function (m) { return API.salvarPix(U.valoresForm($('form', m))); } }]
+      });
+    });
+  }
+
+  App.rota('/financeiro', function (el) {
+    var filtro = 'todos', busca = '', dados = null, F = window.Fin;
+    function linhas() {
+      var ordem = { vencido: 0, logo: 1, sem: 2, ok: 3 };
+      return dados.alunos.filter(function (a) { return a.ativo; }).map(function (a) { return { a: a, s: F.situacao(a.pago_ate) }; })
+        .sort(function (x, y) { return ordem[x.s.k] - ordem[y.s.k] || (x.s.d === null ? 0 : x.s.d) - (y.s.d === null ? 0 : y.s.d) || x.a.nome.localeCompare(y.a.nome); });
+    }
+    function desenhar() {
+      var l = linhas(), cont = { todos: l.length, vencido: 0, logo: 0, ok: 0, sem: 0 };
+      l.forEach(function (x) { cont[x.s.k]++; });
+      var mes = F.hoje().slice(0, 7), recebido = 0, esperado = 0;
+      dados.pagamentos.forEach(function (x) { if (String(x.pago_em).slice(0, 7) === mes && x.valor) recebido += Number(x.valor); });
+      l.forEach(function (x) { if (x.s.k === 'vencido' || x.s.k === 'logo') esperado += Number(x.a.valor_mensal || 0); });
+      $('#fnStats', el).innerHTML =
+        '<div class="stat"><div class="valor" style="font-size:1.3rem">' + esc(F.moeda(recebido) || 'R$ 0,00') + '</div><div class="rotulo">Recebido neste mês</div></div>' +
+        '<div class="stat ' + (cont.vencido ? 'destaque' : '') + '"><div class="valor">' + cont.vencido + '</div><div class="rotulo">Vencidos</div></div>' +
+        '<div class="stat"><div class="valor">' + cont.logo + '</div><div class="rotulo">Vencem em até 5 dias</div></div>' +
+        '<div class="stat"><div class="valor" style="font-size:1.3rem">' + esc(F.moeda(esperado) || 'R$ 0,00') + '</div><div class="rotulo">A receber (vencidos e a vencer)</div></div>';
+      $('#fnFiltros', el).innerHTML = FILTROS_FIN.map(function (f) {
+        return '<button type="button" class="chip-btn ' + (f[0] === filtro ? 'ativo' : '') + '" data-f="' + f[0] + '">' + f[1] + ' <b>' + cont[f[0]] + '</b></button>';
+      }).join('');
+      var vis = l.filter(function (x) { return (!busca || x.a.nome.toLowerCase().indexOf(busca) >= 0) && (filtro === 'todos' || x.s.k === filtro); });
+      $('#fnLista', el).innerHTML = vis.length ? vis.map(function (x) {
+        var a = x.a, zap = U.whatsLink(a.telefone, 'Oi ' + a.nome.split(' ')[0] + '! Passando para lembrar da mensalidade do treino' + (a.pago_ate ? ' (validade: ' + U.dataBR(a.pago_ate) + ')' : '') + '. Qualquer dúvida é só falar! 💪');
+        return '<div class="acomp acomp-' + (x.s.k === 'vencido' ? 'alerta' : x.s.k === 'logo' ? 'atencao' : 'ok') + '">' +
+          '<div class="linha nowrap" style="gap:10px">' + U.avatar(a.nome) + '<a class="cresce" href="#/aluno/' + a.id + '" style="color:inherit;text-decoration:none"><div class="titulo trunc">' + esc(a.nome) + '</div><div>' + x.s.badge + '</div></a>' +
+            (zap ? '<a class="btn btn-peq" href="' + esc(zap) + '" target="_blank" rel="noopener" title="Lembrar no WhatsApp" aria-label="WhatsApp">' + ic('whats', 'p') + '</a>' : '') + '</div>' +
+          '<div class="acomp-grade"><div><span class="rot">Válido até</span><b>' + (a.pago_ate ? U.dataBR(a.pago_ate) : '—') + '</b></div>' +
+            '<div><span class="rot">Mensalidade</span><b>' + (esc(F.moeda(a.valor_mensal)) || '—') + '</b></div></div>' +
+          '<div class="btns"><button class="btn btn-primario cresce" data-pago="' + a.id + '">' + ic('check', 'p') + 'Marcar como pago</button>' +
+            '<button class="btn" data-ajuste="' + a.id + '" title="Editar validade, valor e histórico" aria-label="Editar">' + ic('editar', 'p') + '</button></div></div>';
+      }).join('') : '<div class="card">' + U.vazio('alunos', l.length ? 'Nenhum aluno neste filtro.' : 'Nenhum aluno ativo ainda.') + '</div>';
+      $$('[data-f]', el).forEach(function (b) { b.onclick = function () { filtro = b.dataset.f; desenhar(); }; });
+      $$('[data-pago]', el).forEach(function (b) { b.onclick = function () { var a = achar(b.dataset.pago); modalPagamento(a).then(function (ok) { if (ok) { U.toast('Pagamento registrado. O aluno foi avisado.', 'ok'); carregar(); } }).catch(U.erro); }; });
+      $$('[data-ajuste]', el).forEach(function (b) {
+        b.onclick = function () {
+          var a = achar(b.dataset.ajuste);
+          modalAjustarFin(a, dados.pagamentos.filter(function (x) { return x.aluno_id === a.id; })).then(function () { carregar(); }).catch(U.erro);
+        };
+      });
+    }
+    function achar(id) { return dados.alunos.filter(function (a) { return a.id === id; })[0]; }
+    function carregar() {
+      return Promise.all([API.listarFinanceiro(), carregarEquipe()]).then(function (r) {
+        var profs = r[1], fp = profs ? filtroProfessor() : '';
+        dados = r[0];
+        if (fp) {
+          dados.alunos = dados.alunos.filter(function (a) { return a.professor_id === fp; });
+          var ids = {}; dados.alunos.forEach(function (a) { ids[a.id] = true; });
+          dados.pagamentos = dados.pagamentos.filter(function (x) { return ids[x.aluno_id]; });
+        }
+        if (!$('#fnStats', el)) {
+          el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Financeiro' +
+            U.info('Marque quando um aluno pagar e defina até quando o treino vale; ele é avisado e vê a validade na aba Pagamento. O aluno também recebe lembretes perto do vencimento. Sua chave PIX aparece para os seus alunos.') +
+            '</h1><p class="sub">Mensalidades, validade e quem está em atraso.</p></div><div class="btns">' + seletorFiltro(profs) +
+            '<button class="btn" id="btnMeuPix">' + ic('chave', 'p') + 'Meu PIX</button></div></div>' +
+            '<div class="grade grade-4 mb" id="fnStats"></div>' +
+            '<div class="linha mb"><input type="search" id="fnBusca" placeholder="Buscar aluno" style="max-width:240px" autocomplete="off"></div>' +
+            '<div class="chips-filtro mb" id="fnFiltros"></div><div id="fnLista" class="acomp-lista"></div></div>';
+          $('#fnBusca', el).oninput = function (e) { busca = e.target.value.trim().toLowerCase(); desenhar(); };
+          $('#btnMeuPix', el).onclick = function () { modalMeuPix().then(function (ok) { if (ok) U.toast('PIX salvo. Os alunos já veem.', 'ok'); }).catch(U.erro); };
+          var f = $('#filtroProf', el);
+          if (f) f.onchange = function () { filtroProfessor(f.value); carregar(); };
+        }
+        desenhar();
+      });
+    }
+    return carregar();
+  }, A);
+
   /* ================================================================
    * Alunos
    * ================================================================ */
@@ -1009,8 +1159,7 @@
         };
       });
     }
-      var bibPorNome = {};
-      bib.forEach(function (b) { bibPorNome[b.nome.toLowerCase()] = b; });
+      var bibPorNome = { get: function (n) { return acharExercicio(bib, n); } };
       var gruposBib = bib.map(function (b) { return b.grupo || ''; }).filter(function (g, i, a) { return g && a.indexOf(g) === i; }).sort();
 
       function linhaEx(e, i) {
@@ -1034,7 +1183,7 @@
               '<option value="tempo"' + (tipo === 'tempo' ? ' selected' : '') + '>Tempo</option></select></div>' : '') +
             (ex.indexOf('junto') >= 0 ? '<div style="align-self:end"><label class="check"><input type="checkbox" data-c="junto"' + (junto ? ' checked' : '') + '> Bi-set com o próximo</label></div>' : '') +
             (ex.indexOf('metodo') >= 0 ? '<div class="inteiro"><label>Método / técnica</label><input data-c="metodo" value="' + esc(e.metodo) + '" placeholder="Drop-set, rest-pause..." maxlength="200"></div>' : '') +
-            (M.biblioteca ? '<div class="inteiro"><label>Categoria (grupo muscular)' + U.info('Fica salva na biblioteca junto com o vídeo. Da próxima vez, é só começar a escrever o nome ou a categoria (ex.: peitoral) que o exercício aparece para preencher sozinho.') + '</label><input data-c="grupo" list="gruposBib" value="' + esc(e.grupo !== undefined ? e.grupo : ((bibPorNome[String(e.exercicio || '').trim().toLowerCase()] || {}).grupo || '')) + '" placeholder="Peitoral, Perna, Costas..." maxlength="60" autocomplete="off"></div>' : '') +
+            (M.biblioteca ? '<div class="inteiro"><label>Categoria (grupo muscular)' + U.info('Fica salva na biblioteca junto com o vídeo. Da próxima vez, é só começar a escrever o nome ou a categoria (ex.: peitoral) que o exercício aparece para preencher sozinho.') + '</label><input data-c="grupo" list="gruposBib" value="' + esc(e.grupo !== undefined ? e.grupo : ((bibPorNome.get(e.exercicio) || {}).grupo || '')) + '" placeholder="Peitoral, Perna, Costas..." maxlength="60" autocomplete="off"></div>' : '') +
             '<div class="inteiro"><label>Vídeo (link)</label><input data-c="video_url" type="url" value="' + esc(e.video_url) + '" placeholder="https://youtube.com/..." maxlength="500"></div>' +
             '<div class="inteiro"><label>Observação</label><input data-c="observacao" value="' + esc(e.observacao) + '" placeholder="Dicas de execução, cadência..." maxlength="500"></div>' +
           '</div></details>' +
@@ -1171,8 +1320,9 @@
 
       exs.addEventListener('change', function (e) {
         if (e.target.dataset.c !== 'exercicio') return;
-        var b = bibPorNome[e.target.value.trim().toLowerCase()];
+        var b = bibPorNome.get(e.target.value);
         var box = e.target.closest('[data-ex]');
+        if (b && b.nome !== e.target.value.trim() && MOD().biblioteca) { U.toast('Reconheci “' + esc(b.nome) + '” da biblioteca.', 'ok'); e.target.value = b.nome; }
         if (b && b.grupo) { var gi = $('[data-c=grupo]', box); if (gi && !gi.value) gi.value = b.grupo; }
         if (b && b.video_url) {
           var v = $('[data-c=video_url]', box);
@@ -1325,14 +1475,15 @@
         var n = 0, visto = {};
         return lista.reduce(function (cadeia, x, i) {
           return cadeia.then(function () {
-            var nome = String(x.exercicio || '').trim(), k = semAcento(nome);
+            var nome = String(x.exercicio || '').trim(), k = chaveExercicio(nome);
             if (!k || visto[k]) return;
             visto[k] = true;
-            var ja = bib.filter(function (b) { return semAcento(b.nome) === k; })[0], grupo = grupos[i] || '';
+            var ja = acharExercicio(bib, nome), grupo = grupos[i] || '';
+            if (ja) x.exercicio = ja.nome;   // grafia única, a da biblioteca
             if (!ja) {
               return API.salvarBiblioteca({ nome: nome, grupo: grupo, video_url: x.video_url || '', instrucoes: '' }).then(function () { n++; }, function () { /* sem permissão: segue */ });
             }
-            var novoV = !ja.video_url && x.video_url, novoG = !ja.grupo && grupo;
+            var novoV = x.video_url && x.video_url !== ja.video_url, novoG = !ja.grupo && grupo;   // o vídeo mais recente vale
             if (novoV || novoG) {
               return API.salvarBiblioteca({ id: ja.id, nome: ja.nome, grupo: novoG ? grupo : ja.grupo, video_url: novoV ? x.video_url : ja.video_url, instrucoes: ja.instrucoes || '' }).then(function () {}, function () {});
             }
@@ -2088,6 +2239,27 @@
     return admins[0] ? admins[0].id : null;
   }
   function semAcento(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  // Reconhece o mesmo exercício escrito de outro jeito: maiúsculas, acento, espaço, plural e 1 letra de diferença (Burpee/burpe, Francês/Frances).
+  function chaveExercicio(t) {
+    return semAcento(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).map(function (w) { return w.length > 3 ? w.replace(/s$/, '') : w; }).join(' ');
+  }
+  function distancia1(a, b) {   // verdadeiro se a e b diferem em no máximo 1 letra (troca, falta ou sobra)
+    if (a === b) return true;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    var i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+    return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+  }
+  function acharExercicio(lista, nome) {
+    var k = chaveExercicio(nome); if (!k) return null;
+    var exato = lista.filter(function (b) { return chaveExercicio(b.nome) === k; })[0];
+    if (exato) return exato;
+    if (k.length < 5 || /\d/.test(k)) return null;
+    return lista.filter(function (b) {
+      var o = chaveExercicio(b.nome);
+      return !/\d/.test(o) && (distancia1(k, o) || distancia1(k.replace(/ /g, ''), o.replace(/ /g, '')));
+    })[0] || null;
+  }
 
   function formMembro(p, papel) {
     p = p || {};

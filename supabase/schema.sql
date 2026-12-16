@@ -1436,3 +1436,134 @@ $$;
 grant execute on function public.gerar_alertas_inatividade(int) to authenticated;
 revoke execute on function public.ultimos_treinos() from public, anon;
 revoke execute on function public.gerar_alertas_inatividade(int) from public, anon;
+
+-- ============================================================
+-- Biblioteca: todo exercício já usado em treinos (musculação/funcional) passa a existir nela
+-- (com o último vídeo cadastrado). Idempotente: só cria o que ainda não existe (ignora acento/maiúscula).
+-- ============================================================
+insert into public.biblioteca (nome, grupo, video_url, instrucoes, dono_id)
+select distinct on (x.k) x.nome, '', x.video, '', (select id from public.perfis where papel = 'admin' order by criado_em limit 1)
+from (
+  select btrim(te.exercicio) as nome, public.chave_exercicio(te.exercicio) as k, coalesce(te.video_url, '') as video, t.atualizado_em
+  from public.treino_exercicios te join public.treinos t on t.id = te.treino_id
+  where t.modalidade in ('musculacao', 'funcional') and btrim(te.exercicio) <> ''
+) x
+where not exists (select 1 from public.biblioteca b where public.chave_exercicio(b.nome) = x.k)
+order by x.k, (x.video <> '') desc, x.atualizado_em desc;
+
+-- ============================================================
+-- Pagamentos: validade da mensalidade, histórico e PIX do professor
+-- ============================================================
+alter table public.perfis add column if not exists pago_ate date;
+alter table public.perfis add column if not exists valor_mensal numeric(8,2);
+alter table public.perfis add column if not exists pix_chave text not null default '';
+alter table public.perfis add column if not exists pix_obs text not null default '';
+
+create table if not exists public.pagamentos (
+  id             uuid primary key default gen_random_uuid(),
+  aluno_id       uuid not null references public.perfis (id) on delete cascade,
+  valor          numeric(8,2),
+  pago_em        date not null default current_date,
+  valido_ate     date not null,
+  observacao     text not null default '',
+  registrado_por uuid references public.perfis (id) on delete set null,
+  criado_em      timestamptz not null default now()
+);
+create index if not exists pagamentos_aluno_idx on public.pagamentos (aluno_id, pago_em desc);
+alter table public.pagamentos enable row level security;
+drop policy if exists pagamentos_ler on public.pagamentos;
+create policy pagamentos_ler on public.pagamentos for select using (aluno_id = auth.uid() or public.gerencia_aluno(aluno_id));
+revoke all on public.pagamentos from anon, authenticated;
+grant select on public.pagamentos to authenticated;   -- escrita só pelas funções abaixo
+
+-- Equipe confirma que o aluno pagou e define até quando vale.
+create or replace function public.registrar_pagamento(p_aluno uuid, p_valor numeric, p_pago_em date, p_valido_ate date, p_obs text default '')
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if not (public.eh_equipe() and public.gerencia_aluno(p_aluno)) then raise exception 'Sem permissão para este aluno.'; end if;
+  if p_valido_ate is null then raise exception 'Informe a data de validade.'; end if;
+  insert into public.pagamentos (aluno_id, valor, pago_em, valido_ate, observacao, registrado_por)
+  values (p_aluno, p_valor, coalesce(p_pago_em, current_date), p_valido_ate, left(coalesce(p_obs, ''), 300), auth.uid()) returning id into v_id;
+  update public.perfis set pago_ate = p_valido_ate where id = p_aluno;
+  insert into public.notificacoes (destinatario_id, tipo, titulo, corpo, aluno_id)
+  values (p_aluno, 'pagamento', 'Pagamento confirmado ✅', 'Seu treino está liberado até ' || to_char(p_valido_ate, 'DD/MM/YYYY') || '.', p_aluno);
+  return v_id;
+end;
+$$;
+
+-- Ajuste direto da validade e do valor da mensalidade.
+create or replace function public.ajustar_financeiro(p_aluno uuid, p_pago_ate date, p_valor_mensal numeric) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not (public.eh_equipe() and public.gerencia_aluno(p_aluno)) then raise exception 'Sem permissão para este aluno.'; end if;
+  update public.perfis set pago_ate = p_pago_ate, valor_mensal = p_valor_mensal where id = p_aluno;
+end;
+$$;
+
+create or replace function public.excluir_pagamento(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_aluno uuid;
+begin
+  select aluno_id into v_aluno from public.pagamentos where id = p_id;
+  if v_aluno is null then return; end if;
+  if not (public.eh_equipe() and public.gerencia_aluno(v_aluno)) then raise exception 'Sem permissão para este aluno.'; end if;
+  delete from public.pagamentos where id = p_id;
+  update public.perfis set pago_ate = (select max(valido_ate) from public.pagamentos where aluno_id = v_aluno) where id = v_aluno;
+end;
+$$;
+
+-- PIX / forma de pagamento de quem recebe (professor ou administrador).
+create or replace function public.salvar_pix(p_chave text, p_obs text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.eh_equipe() then raise exception 'Apenas professores e administradores.'; end if;
+  update public.perfis set pix_chave = left(btrim(coalesce(p_chave, '')), 200), pix_obs = left(btrim(coalesce(p_obs, '')), 500) where id = auth.uid();
+end;
+$$;
+
+-- O que o aluno vê: validade, valor, PIX do professor (ou, sem PIX dele, do administrador) e histórico.
+create or replace function public.meu_pagamento() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v_eu public.perfis; v_rec public.perfis;
+begin
+  select * into v_eu from public.perfis where id = auth.uid();
+  select * into v_rec from public.perfis where id = v_eu.professor_id and pix_chave <> '';
+  if not found then select * into v_rec from public.perfis where papel = 'admin' and ativo and pix_chave <> '' order by criado_em limit 1; end if;
+  return jsonb_build_object(
+    'pago_ate', v_eu.pago_ate, 'valor_mensal', v_eu.valor_mensal,
+    'pix_chave', coalesce(v_rec.pix_chave, ''), 'pix_obs', coalesce(v_rec.pix_obs, ''), 'recebedor', coalesce(v_rec.nome, ''),
+    'historico', coalesce((select jsonb_agg(to_jsonb(h) order by h.pago_em desc) from
+       (select id, valor, pago_em, valido_ate from public.pagamentos where aluno_id = auth.uid() order by pago_em desc limit 12) h), '[]'::jsonb));
+end;
+$$;
+
+-- Lembrete para o próprio aluno (no máximo um a cada 4 dias): vence em até 3 dias ou já venceu.
+create or replace function public.lembrar_pagamento() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_ate date; v_d int;
+begin
+  select pago_ate into v_ate from public.perfis where id = auth.uid() and papel = 'aluno';
+  if v_ate is null then return; end if;
+  v_d := v_ate - current_date;
+  if v_d > 3 then return; end if;
+  if exists (select 1 from public.notificacoes where destinatario_id = auth.uid() and tipo = 'pagamento_lembrete' and criado_em > now() - interval '4 days') then return; end if;
+  insert into public.notificacoes (destinatario_id, tipo, titulo, corpo, aluno_id)
+  values (auth.uid(), 'pagamento_lembrete',
+    case when v_d < 0 then 'Mensalidade vencida' when v_d = 0 then 'Sua mensalidade vence hoje' else 'Sua mensalidade vence em ' || v_d || ' dia(s)' end,
+    'Veja o PIX e a validade na aba Pagamento.', auth.uid());
+end;
+$$;
+
+revoke execute on function public.registrar_pagamento(uuid, numeric, date, date, text) from public, anon;
+revoke execute on function public.ajustar_financeiro(uuid, date, numeric) from public, anon;
+revoke execute on function public.excluir_pagamento(uuid) from public, anon;
+revoke execute on function public.salvar_pix(text, text) from public, anon;
+revoke execute on function public.meu_pagamento() from public, anon;
+revoke execute on function public.lembrar_pagamento() from public, anon;
+grant execute on function public.registrar_pagamento(uuid, numeric, date, date, text) to authenticated;
+grant execute on function public.ajustar_financeiro(uuid, date, numeric) to authenticated;
+grant execute on function public.excluir_pagamento(uuid) to authenticated;
+grant execute on function public.salvar_pix(text, text) to authenticated;
+grant execute on function public.meu_pagamento() to authenticated;
+grant execute on function public.lembrar_pagamento() to authenticated;

@@ -578,3 +578,15 @@ html { scroll-padding-top: calc(var(--topo-h) + var(--sessao-h, 0px) + 12px); }
 .chip-btn{border:1px solid var(--borda);background:var(--card);color:var(--texto);border-radius:999px;padding:6px 12px;font:inherit;font-size:.85rem;cursor:pointer}
 .chip-btn.ativo{background:var(--acento-bg);border-color:var(--acento);color:var(--acento-t)}
 @media (max-width: 700px) { .nav a { min-width: 0; font-size: .6rem; padding: 0 1px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } }
+
+/* Menu hambúrguer (gaveta): a navegação inferior só existe em telas grandes (barra lateral). */
+@media (max-width: 899px) { :root { --nav-h: 0px; } .nav { display: none; } .conteudo { padding-bottom: 40px; } }
+.drawer-fundo{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;justify-content:flex-end;animation:dFade .15s}
+.drawer{width:min(320px,86vw);height:100%;background:var(--bg-2);border-left:1px solid var(--borda);display:flex;flex-direction:column;box-shadow:var(--sombra);animation:dEntra .2s ease-out;padding-top:env(safe-area-inset-top,0)}
+.drawer-topo{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px;border-bottom:1px solid var(--borda)}
+.drawer-lista{flex:1;overflow-y:auto;padding:8px;padding-bottom:calc(16px + env(safe-area-inset-bottom,0))}
+.drawer-lista a,.drawer-lista button{display:flex;gap:12px;align-items:center;width:100%;padding:12px;border:0;background:none;color:var(--texto);font:inherit;text-align:left;border-radius:10px;cursor:pointer;text-decoration:none}
+.drawer-lista a:hover,.drawer-lista button:hover{background:var(--card)}
+.drawer-lista a.ativo{background:var(--acento-bg);color:var(--acento-t)}
+.drawer-sep{height:1px;background:var(--borda);margin:6px 4px}
+@keyframes dEntra{from{transform:translateX(30px);opacity:0}}@keyframes dFade{from{opacity:0}}

@@ -221,6 +221,11 @@
         '<div class="card"><div class="card-titulo"><h3>Esta semana</h3>' +
           (seq > 1 ? '<span class="badge badge-acento">' + ic('fogo', 'p') + seq + ' semanas seguidas</span>' : '') + '</div>' + semanaHtml(sessoes) +
           '<div class="linha mt sub peq"><span><b style="color:var(--texto)">' + noMes + '</b> treino(s) este mês</span><span>·</span><span><b style="color:var(--texto)">' + concluidas.length + '</b> no total</span></div></div>' +
+        (function () {
+          var s = window.Fin.situacao(perfil.pago_ate);
+          return s.k === 'vencido' || s.k === 'logo' ? '<a class="card linha nowrap" href="#/pagamento" style="border-color:' + (s.k === 'vencido' ? 'var(--erro)' : 'var(--aviso)') + ';text-decoration:none;color:inherit">' + ic('dinheiro') +
+            '<div class="cresce"><b>Mensalidade: ' + esc(s.txt.toLowerCase()) + '</b><div class="sub peq">Toque para ver o PIX e a validade</div></div>' + ic('direita') + '</a>' : '';
+        })() +
         (perfil.observacoes ? '<div class="msg msg-aviso mb"><b>Recado do professor:</b> ' + esc(perfil.observacoes) + '</div>' : '') +
         '<div class="linha entre"><h2 style="margin:6px 0 10px">' + (abas.length > 1 ? 'Treinar' : 'Meus treinos') + '</h2>' +
           (treinos.length ? '<button class="btn btn-peq btn-fantasma" onclick="window.print()">' + ic('impressora', 'p') + '</button>' : '') + '</div>' +
@@ -240,6 +245,7 @@
       };
       desenhar();
 
+      API.lembrarPagamento().catch(function () {});
       // primeiro acesso: tutorial com a tela escurecida e uma seta em cada botão
       if (!U.jaViuTour('inicio_' + p.id)) setTimeout(function () { iniciarTour(false); }, 700);
     });
@@ -737,6 +743,46 @@
         '<div><h2 style="margin:0">' + esc(nome) + '</h2></div></div>' +
         (w ? '<a class="btn btn-peq" href="' + esc(w) + '" target="_blank" rel="noopener">' + ic('whats', 'p') + 'WhatsApp</a>' : '') + '</div><div id="chatBox"></div></div>';
       return U.montarChat($('#chatBox', el), p.id, nome.split(' ')[0]);
+    });
+  }, AL);
+
+
+  /* ================================================================
+   * Pagamento (validade da mensalidade + PIX do professor)
+   * ================================================================ */
+  App.rota('/pagamento', function (el) {
+    var p = eu();
+    return API.meuPagamento().then(function (m) {
+      var sit = window.Fin.situacao(m.pago_ate);
+      var cor = { ok: 'var(--ok)', logo: 'var(--aviso)', vencido: 'var(--erro)', sem: 'var(--borda)' }[sit.k];
+      el.innerHTML = '<div class="pagina"><h1>Pagamento' + U.info('Aqui você vê até quando seu treino está pago e para onde enviar o pagamento. Depois de pagar, toque em “Já paguei” para avisar o professor; ele confirma e atualiza a validade.') + '</h1>' +
+        '<div class="card" style="border-color:' + cor + '"><div class="linha entre"><div><div class="sub peq">Validade do seu treino</div>' +
+          '<div style="font-size:1.6rem;font-weight:800">' + (m.pago_ate ? U.dataBR(m.pago_ate) : '—') + '</div></div>' + sit.badge + '</div>' +
+          '<div class="sub" style="margin-top:6px">' + esc(sit.txt) + (m.valor_mensal ? ' · Mensalidade: <b>' + esc(window.Fin.moeda(m.valor_mensal)) + '</b>' : '') + '</div></div>' +
+        '<div class="card"><h3>Como pagar' + U.info('Faça o PIX para a chave abaixo e depois avise o professor.') + '</h3>' +
+          (m.pix_chave
+            ? '<div class="sub peq">' + (m.recebedor ? 'Favorecido: ' + esc(m.recebedor) : 'PIX') + '</div>' +
+              '<div class="linha nowrap mt"><input readonly id="pixChave" value="' + esc(m.pix_chave) + '" style="font-weight:700"><button class="btn btn-primario" id="btnCopiarPix">' + ic('copiar', 'p') + 'Copiar</button></div>' +
+              (m.pix_obs ? '<p class="sub" style="white-space:pre-wrap;margin:10px 0 0">' + esc(m.pix_obs) + '</p>' : '')
+            : '<p class="sub" style="margin:0">O professor ainda não cadastrou a chave PIX. Fale com ele pelo chat.</p>') +
+          '<div class="btns mt"><button class="btn btn-ok" id="btnPaguei">' + ic('check', 'p') + 'Já paguei, avisar o professor</button></div></div>' +
+        '<h2>Histórico</h2>' +
+        (m.historico && m.historico.length ? '<div class="card tabela-wrap"><table><thead><tr><th>Pago em</th><th class="num">Valor</th><th>Válido até</th></tr></thead><tbody>' +
+          m.historico.map(function (h) { return '<tr><td>' + U.dataBR(h.pago_em) + '</td><td class="num">' + (esc(window.Fin.moeda(h.valor)) || '–') + '</td><td>' + U.dataBR(h.valido_ate) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+          : '<div class="card">' + U.vazio('regua', 'Nenhum pagamento registrado ainda.') + '</div>') + '</div>';
+      var c = $('#btnCopiarPix', el);
+      if (c) c.onclick = function () {
+        var txt = $('#pixChave', el).value;
+        (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).catch(function () { $('#pixChave', el).select(); document.execCommand('copy'); })
+          .then(function () { U.toast('Chave PIX copiada!', 'ok'); }, function () { U.toast('Chave PIX copiada!', 'ok'); });
+      };
+      $('#btnPaguei', el).onclick = function () {
+        U.confirmar('Avisar o professor', 'Enviar uma mensagem ao professor dizendo que você já pagou?', 'Enviar', false).then(function (ok) {
+          if (!ok) return;
+          return API.enviarMensagem(p.id, 'Oi! Já fiz o pagamento da mensalidade. Pode confirmar e atualizar minha validade? 🙏')
+            .then(function () { U.toast('Aviso enviado ao professor.', 'ok'); });
+        }).catch(U.erro);
+      };
     });
   }, AL);
 

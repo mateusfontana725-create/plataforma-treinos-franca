@@ -759,5 +759,34 @@
     });
   }
 
+
+  /* ================================================================
+   * Pagamentos: utilidades usadas pelo aluno e pela equipe
+   * ================================================================ */
+  var Fin = (function () {
+    function hoje() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function dias(ate) { return Math.round((new Date(ate + 'T12:00:00') - new Date(hoje() + 'T12:00:00')) / 86400000); }
+    function addMes(iso, n) {
+      var d = new Date(iso + 'T12:00:00'), dia = d.getDate();
+      d.setDate(1); d.setMonth(d.getMonth() + n);
+      var ult = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(dia, ult));
+      return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+    // próxima validade sugerida: 1 mês a partir de hoje, ou da validade atual se ela ainda não venceu
+    function proximaValidade(ateAtual) { return addMes(ateAtual && dias(ateAtual) > 0 ? ateAtual : hoje(), 1); }
+    function situacao(ate) {
+      if (!ate) return { k: 'sem', badge: '<span class="badge">Sem validade</span>', txt: 'Sem validade definida', d: null };
+      var d = dias(ate);
+      if (d < 0) return { k: 'vencido', badge: '<span class="badge badge-erro">Vencido há ' + (-d) + (d === -1 ? ' dia' : ' dias') + '</span>', txt: 'Vencido há ' + (-d) + (d === -1 ? ' dia' : ' dias'), d: d };
+      if (d === 0) return { k: 'logo', badge: '<span class="badge badge-aviso">Vence hoje</span>', txt: 'Vence hoje', d: d };
+      if (d <= 5) return { k: 'logo', badge: '<span class="badge badge-aviso">Vence em ' + d + (d === 1 ? ' dia' : ' dias') + '</span>', txt: 'Vence em ' + d + (d === 1 ? ' dia' : ' dias'), d: d };
+      return { k: 'ok', badge: '<span class="badge badge-ok">Em dia</span>', txt: 'Em dia (' + d + ' dias)', d: d };
+    }
+    function moeda(v) { return v === null || v === undefined || v === '' || isNaN(Number(v)) ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+    function numero(t) { var n = Number(String(t || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')); return t === '' || t === undefined || isNaN(n) ? null : n; }
+    return { hoje: hoje, dias: dias, addMes: addMes, proximaValidade: proximaValidade, situacao: situacao, moeda: moeda, numero: numero };
+  })();
+  window.Fin = Fin;
+
   window.Comunidade = { montarTestes: montarTestes, agruparCargas: agruparCargas, mapaCargas: mapaCargas, montarCargas: montarCargas, abasEvolucao: abasEvolucao };
 })();
