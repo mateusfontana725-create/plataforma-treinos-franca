@@ -512,6 +512,8 @@
       removerDoGrupo: function (grupoId, alunoId) {
         return sb.from('grupo_membros').delete().eq('grupo_id', grupoId).eq('aluno_id', alunoId).then(ok);
       },
+      listarMensagensGrupo: function (id, limite) { return sb.rpc('mensagens_do_grupo', { p_grupo: id, p_limite: limite || 200 }).then(ok); },
+      enviarMensagemGrupo: function (id, texto) { return sb.rpc('enviar_mensagem_grupo', { p_grupo: id, p_texto: texto }).then(ok); },
       feedGrupo: function (id, limite) { return sb.rpc('feed_grupo', { p_grupo: id, p_limite: limite || 80 }).then(ok); },
       feedComunidade: function (limite) { return sb.rpc('feed_comunidade', { p_limite: limite || 80 }).then(ok); },
       definirCompartilhamento: function (ativo) {
@@ -1467,6 +1469,24 @@
           var g = db.grupos.filter(function (x) { return x.id === grupoId; })[0];
           if (!g || !gerenciaGrupo(g)) return;
           db.grupo_membros = db.grupo_membros.filter(function (m) { return !(m.grupo_id === grupoId && m.aluno_id === alunoId); });
+        }, true);
+      },
+      listarMensagensGrupo: function (id, limite) {
+        return exec(function (db) {
+          exigirAcessoGrupo(db, id);
+          return (db.mensagens_grupo || []).filter(function (m) { return m.grupo_id === id; }).sort(function (a, b) { return a.criado_em < b.criado_em ? -1 : 1; })
+            .slice(-(limite || 200)).map(function (m) { var p = perfilPorId(db, m.remetente_id); return { id: m.id, remetente_id: m.remetente_id, remetente_nome: p ? p.nome : 'Alguém', texto: m.texto, criado_em: m.criado_em }; });
+        });
+      },
+      enviarMensagemGrupo: function (id, texto) {
+        return exec(function (db) {
+          exigirAcessoGrupo(db, id);
+          texto = String(texto || '').trim().slice(0, 2000);
+          if (!texto) throw new Error('Escreva uma mensagem.');
+          db.mensagens_grupo = db.mensagens_grupo || [];
+          var m = { id: uuid(), grupo_id: id, remetente_id: perfil.id, texto: texto, criado_em: agoraISO() };
+          db.mensagens_grupo.push(m);
+          return m.id;
         }, true);
       },
       feedGrupo: function (id, limite) {

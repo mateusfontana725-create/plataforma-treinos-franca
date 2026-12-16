@@ -1345,3 +1345,50 @@ revoke execute on function public.recusar_solicitacao(uuid) from public, anon;
 grant execute on function public.solicitar_acesso(text, text, text, text, text, text) to anon, authenticated;
 grant execute on function public.aprovar_solicitacao(uuid, text, uuid) to authenticated;
 grant execute on function public.recusar_solicitacao(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Chat em conjunto da turma (todos os integrantes, o dono e o administrador)
+-- ---------------------------------------------------------------------
+create table if not exists public.mensagens_grupo (
+  id           uuid primary key default gen_random_uuid(),
+  grupo_id     uuid not null references public.grupos (id) on delete cascade,
+  remetente_id uuid not null references public.perfis (id) on delete cascade,
+  texto        text not null check (char_length(btrim(texto)) between 1 and 2000),
+  criado_em    timestamptz not null default now()
+);
+create index if not exists mensagens_grupo_idx on public.mensagens_grupo (grupo_id, criado_em desc);
+alter table public.mensagens_grupo enable row level security;
+revoke all on public.mensagens_grupo from anon, authenticated;   -- acesso só pelas funções abaixo
+
+create or replace function public.mensagens_do_grupo(p_grupo uuid, p_limite int default 200)
+returns table (id uuid, remetente_id uuid, remetente_nome text, texto text, criado_em timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  if not (p_grupo in (select public.grupos_visiveis())) then raise exception 'Sem acesso a esta turma.'; end if;
+  return query
+    select x.id, x.remetente_id, p.nome, x.texto, x.criado_em
+    from (select m.* from public.mensagens_grupo m where m.grupo_id = p_grupo
+          order by m.criado_em desc limit least(greatest(coalesce(p_limite, 200), 1), 500)) x
+    join public.perfis p on p.id = x.remetente_id
+    order by x.criado_em;
+end;
+$$;
+
+create or replace function public.enviar_mensagem_grupo(p_grupo uuid, p_texto text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if auth.uid() is null or not public.eu_ativo() then raise exception 'Sem permissão.'; end if;
+  if not (p_grupo in (select public.grupos_visiveis())) then raise exception 'Sem acesso a esta turma.'; end if;
+  if char_length(btrim(coalesce(p_texto, ''))) = 0 then raise exception 'Escreva uma mensagem.'; end if;
+  insert into public.mensagens_grupo (grupo_id, remetente_id, texto)
+  values (p_grupo, auth.uid(), left(btrim(p_texto), 2000)) returning id into v_id;
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.mensagens_do_grupo(uuid, int) from public, anon;
+revoke execute on function public.enviar_mensagem_grupo(uuid, text) from public, anon;
+grant execute on function public.mensagens_do_grupo(uuid, int) to authenticated;
+grant execute on function public.enviar_mensagem_grupo(uuid, text) to authenticated;

@@ -524,3 +524,25 @@ html { scroll-padding-top: calc(var(--topo-h) + var(--sessao-h, 0px) + 12px); }
 .tour-titulo{font-weight:800;margin-bottom:4px}
 .tour-texto{font-size:.9rem;line-height:1.4;color:var(--texto-2)}
 .tour-rodape{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+
+.turma-barras{display:flex;align-items:flex-end;gap:6px;height:110px}
+.turma-barras .tb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px}
+.tb-col{width:100%;border-radius:4px 4px 0 0;background:var(--ok);opacity:.9}
+.tb-dia{font-size:.62rem;color:var(--texto-2)}
+.rank-linha{display:flex;align-items:center;gap:10px;width:100%;padding:8px 6px;margin:0;background:none;border:0;border-bottom:1px solid var(--borda);color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:10px}
+.rank-linha.eu{background:var(--acento-bg)}
+.rank-pos{width:28px;text-align:center;font-weight:800;font-size:1.1rem;flex:none}
+.rank-nome{display:block;font-weight:700}
+.rank-barra{display:block;height:6px;background:var(--bg-2);border-radius:99px;margin-top:5px;overflow:hidden}
+.rank-barra span{display:block;height:100%;background:linear-gradient(90deg,var(--acento),var(--ok));border-radius:99px}
+.rank-val{flex:none;font-variant-numeric:tabular-nums}
+.rank-val small{font-weight:500;color:var(--texto-2)}
+.destaques-fun{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.df{display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--borda);border-radius:12px;background:var(--bg-2);min-width:0}
+.df-emoji{font-size:1.8rem;flex:none}
+.df-tit{font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:var(--acento-t);font-weight:800}
+.tab-comp{width:100%;border-collapse:collapse}
+.tab-comp th,.tab-comp td{padding:7px 6px;border-bottom:1px solid var(--borda);text-align:center}
+.tab-comp th:first-child,.tab-comp td:first-child{text-align:left}
+.tab-comp td.lider{color:var(--ok)}
+.bolha-autor{display:block;font-size:.74rem;margin-bottom:2px}

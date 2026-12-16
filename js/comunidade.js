@@ -209,6 +209,233 @@
     }).join('') + '</div>';
   }
 
+
+  /* ================================================================
+   * Painel da turma: resumo, ranking, destaques divertidos, atividades e chat em conjunto
+   * ================================================================ */
+  var DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  function hhmm(d) { return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function inicioDe(a) { return new Date(new Date(a.criado_em).getTime() - (a.duracao_min || 0) * 60000); }   // a atividade é registrada ao terminar
+  function nomeCurto(n) { return String(n || '').split(' ')[0]; }
+  function minTxt(m) { return m >= 60 ? Math.floor(m / 60) + 'h' + (m % 60 ? ('0' + (m % 60)).slice(-2) : '') : m + ' min'; }
+
+  // estatísticas de uma pessoa a partir das atividades dela
+  function estatisticas(atividades) {
+    var semana = U.inicioDaSemana(), h = Date.now(), r = { semana: [], dias: {}, mes: 0, todos: atividades };
+    atividades.forEach(function (a) {
+      var d = new Date(a.criado_em);
+      if (d >= semana) { r.semana.push(a); r.dias[U.chaveDia(a.criado_em)] = 1; }
+      if (h - d.getTime() <= 30 * 86400000) r.mes++;
+    });
+    var s = { treinos: r.semana.length, dias: Object.keys(r.dias).length, minutos: 0, recordes: 0, mes: r.mes };
+    r.semana.forEach(function (a) { s.minutos += a.duracao_min || 0; s.recordes += (a.recordes || []).length; });
+    s.media = s.treinos ? Math.round(s.minutos / s.treinos) : 0;
+    // sequência de dias seguidos (a atual conta se treinou hoje ou ontem)
+    var todosDias = {};
+    atividades.forEach(function (a) { todosDias[U.chaveDia(a.criado_em)] = 1; });
+    var d0 = new Date(); d0.setHours(12, 0, 0, 0);
+    if (!todosDias[U.chaveDia(d0)]) d0.setDate(d0.getDate() - 1);
+    var atual = 0;
+    while (todosDias[U.chaveDia(d0)]) { atual++; d0.setDate(d0.getDate() - 1); }
+    var ord = Object.keys(todosDias).sort(), maior = 0, seq = 0, ant = null;
+    ord.forEach(function (k) {
+      var dt = new Date(k + 'T12:00:00');
+      seq = ant && Math.round((dt - ant) / 86400000) === 1 ? seq + 1 : 1;
+      maior = Math.max(maior, seq); ant = dt;
+    });
+    s.seqAtual = atual; s.seqMaior = maior;
+    s.ultimo = atividades.length ? atividades.map(function (a) { return a.criado_em; }).sort().pop() : null;
+    // treino favorito e horário preferido
+    var cont = {}, per = { 'manhã': 0, 'tarde': 0, 'noite': 0 };
+    atividades.forEach(function (a) {
+      cont[a.titulo] = (cont[a.titulo] || 0) + 1;
+      var hr = inicioDe(a).getHours(); per[hr < 12 ? 'manhã' : hr < 18 ? 'tarde' : 'noite']++;
+    });
+    var fav = Object.keys(cont).sort(function (x, y) { return cont[y] - cont[x]; })[0];
+    s.favorito = fav ? { nome: fav, vezes: cont[fav] } : null;
+    var pp = Object.keys(per).sort(function (x, y) { return per[y] - per[x]; })[0];
+    s.periodo = atividades.length ? pp : '';
+    s.maisLongo = atividades.reduce(function (m, a) { return Math.max(m, a.duracao_min || 0); }, 0);
+    return s;
+  }
+
+  function dadosTurma(membros, feed, eu) {
+    var por = {}, ordem = [];
+    function garante(id, nome, compartilha) { if (!por[id]) { por[id] = { id: id, nome: nome, atividades: [], privado: compartilha === false && id !== eu.id }; ordem.push(por[id]); } return por[id]; }
+    (membros || []).forEach(function (m) { garante(m.id, m.nome, m.compartilha); });
+    feed.forEach(function (a) { garante(a.aluno_id, a.aluno_nome, true).atividades.push(a); });
+    ordem.forEach(function (p) { p.st = estatisticas(p.atividades); });
+    return ordem;
+  }
+
+  function resumoSemanaHtml(pessoas, feed) {
+    var h = Date.now(), ult7 = feed.filter(function (a) { return h - new Date(a.criado_em).getTime() <= 7 * 86400000; });
+    var ativos = {}, min = 0, rec = 0;
+    ult7.forEach(function (a) { ativos[a.aluno_id] = 1; min += a.duracao_min || 0; rec += (a.recordes || []).length; });
+    // barras dos últimos 7 dias
+    var dias = [], hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+    for (var i = 6; i >= 0; i--) { var d = new Date(hoje); d.setDate(hoje.getDate() - i); dias.push({ d: d, k: U.chaveDia(d), n: 0 }); }
+    ult7.forEach(function (a) { var x = dias.filter(function (y) { return y.k === U.chaveDia(a.criado_em); })[0]; if (x) x.n++; });
+    var maxN = Math.max.apply(null, dias.map(function (x) { return x.n; }).concat([1]));
+    var melhor = dias.slice().sort(function (a, b) { return b.n - a.n; })[0];
+    var elegiveis = pessoas.filter(function (p) { return !p.privado; }).length;
+    var meta = Math.max(elegiveis, 1) * 3, feitos = pessoas.reduce(function (t, p) { return t + p.st.treinos; }, 0), pct = Math.min(100, Math.round(feitos / meta * 100));
+    return '<div class="card"><div class="card-titulo"><h3>Últimos 7 dias' + U.info('Soma dos treinos concluídos por quem compartilha as atividades com a turma. A meta da semana é de 3 treinos por pessoa.') + '</h3></div>' +
+      '<div class="grade grade-4 mb"><div class="stat destaque"><div class="valor">' + ult7.length + '</div><div class="rotulo">treinos</div></div>' +
+        '<div class="stat"><div class="valor">' + Object.keys(ativos).length + '</div><div class="rotulo">pessoas</div></div>' +
+        '<div class="stat"><div class="valor">' + minTxt(min) + '</div><div class="rotulo">de treino</div></div>' +
+        '<div class="stat"><div class="valor">' + rec + '</div><div class="rotulo">recordes</div></div></div>' +
+      '<div class="turma-barras">' + dias.map(function (x) {
+        return '<div class="tb" title="' + esc(U.dataBR(x.d)) + ': ' + x.n + '"><span class="peq muted">' + (x.n || '') + '</span><div class="tb-col" style="height:' + Math.max(4, Math.round(x.n / maxN * 70)) + 'px;' + (x.n === maxN && x.n ? 'background:var(--acento)' : '') + '"></div>' +
+        '<span class="tb-dia">' + 'DSTQQSS'[x.d.getDay()] + '</span></div>';
+      }).join('') + '</div>' +
+      (melhor.n ? '<p class="sub peq" style="margin:8px 0 0">📅 Dia mais forte: <b>' + DIAS_SEMANA[melhor.d.getDay()] + '</b> com ' + melhor.n + ' treino' + (melhor.n > 1 ? 's' : '') + '.</p>' : '') +
+      '<div style="margin-top:12px"><div class="linha entre peq"><span>🎯 Meta da semana (3 por pessoa)</span><b>' + feitos + ' / ' + meta + '</b></div>' +
+        '<div class="barra-progresso" style="margin-top:6px"><div style="width:' + pct + '%"></div></div>' +
+        '<p class="sub peq" style="margin:6px 0 0">' + (pct >= 100 ? 'Meta batida! A turma está voando 🚀' : pct >= 60 ? 'Falta pouco para a meta da turma. Bora!' : 'Cada treino aproxima a turma da meta.') + '</p></div></div>';
+  }
+
+  function rankingHtml(pessoas, modo, euId) {
+    var campo = { treinos: 'treinos', dias: 'dias', min: 'minutos' }[modo];
+    var lista = pessoas.filter(function (p) { return !p.privado; }).slice().sort(function (a, b) {
+      return (b.st[campo] - a.st[campo]) || (b.st.treinos - a.st.treinos) || (b.st.minutos - a.st.minutos) || a.nome.localeCompare(b.nome);
+    });
+    var max = Math.max.apply(null, lista.map(function (p) { return p.st[campo]; }).concat([1])), medalha = ['🥇', '🥈', '🥉'], pos = 0, anterior = null;
+    var corpo = lista.map(function (p, i) {
+      var v = p.st[campo];
+      if (v !== anterior) { pos = i + 1; anterior = v; }
+      return '<button type="button" class="rank-linha ' + (p.id === euId ? 'eu' : '') + '" data-pessoa="' + p.id + '">' +
+        '<span class="rank-pos">' + (v > 0 && pos <= 3 ? medalha[pos - 1] : pos) + '</span>' + U.avatar(p.nome) +
+        '<span class="cresce"><span class="rank-nome trunc">' + esc(p.nome) + (p.id === euId ? ' <span class="sub">(você)</span>' : '') + '</span>' +
+        '<span class="rank-barra"><span style="width:' + Math.round(v / max * 100) + '%"></span></span></span>' +
+        '<b class="rank-val">' + (modo === 'min' ? minTxt(v) : v) + (modo === 'min' ? '' : ' <small>' + (v === 1 ? { treinos: 'treino', dias: 'dia' }[modo] : { treinos: 'treinos', dias: 'dias' }[modo]) + '</small>') + '</b></button>';
+    }).join('');
+    return '<div class="card"><div class="card-titulo"><h3>Ranking da semana' + U.info('Conta de segunda a domingo. Toque em alguém para ver as estatísticas e se comparar.') + '</h3></div>' +
+      '<div class="abas" id="rankModo">' + [['treinos', 'Treinos'], ['dias', 'Dias treinados'], ['min', 'Tempo']].map(function (m) {
+        return '<button type="button" class="aba ' + (m[0] === modo ? 'ativa' : '') + '" data-rank="' + m[0] + '">' + m[1] + '</button>';
+      }).join('') + '</div>' + (corpo || '<p class="sub">Ninguém compartilhou treinos ainda.</p>') + '</div>';
+  }
+
+  function destaquesHtml(pessoas, feed) {
+    var semana = U.inicioDaSemana(), visiveis = pessoas.filter(function (p) { return !p.privado; }), itens = [];
+    function lider(fn, minimo) {
+      var m = null;
+      visiveis.forEach(function (p) { var v = fn(p); if (v > (m ? m.v : (minimo || 0) - 1e-9) && v > 0) m = { p: p, v: v }; });
+      return m;
+    }
+    var l;
+    if ((l = lider(function (p) { return p.st.dias * 1000 + p.st.treinos; }))) itens.push(['🔥', 'Mais constante', l.p.nome, Math.floor(l.v / 1000) + ' dia' + (Math.floor(l.v / 1000) > 1 ? 's' : '') + ' treinando na semana']);
+    if ((l = lider(function (p) { return p.st.treinos; }))) itens.push(['💪', 'Máquina de treinar', l.p.nome, l.v + ' treino' + (l.v > 1 ? 's' : '') + ' na semana']);
+    if ((l = lider(function (p) { return p.st.seqAtual; })) && l.v >= 2) itens.push(['⚡', 'Maior sequência', l.p.nome, l.v + ' dias seguidos']);
+    if ((l = lider(function (p) { return p.st.recordes; }))) itens.push(['🏆', 'Caçador de recordes', l.p.nome, l.v + ' recorde' + (l.v > 1 ? 's' : '') + ' na semana']);
+    var daSemana = feed.filter(function (a) { return new Date(a.criado_em) >= semana && visiveis.some(function (p) { return p.id === a.aluno_id; }); });
+    var longo = daSemana.slice().sort(function (a, b) { return (b.duracao_min || 0) - (a.duracao_min || 0); })[0];
+    if (longo && longo.duracao_min) itens.push(['⏱️', 'Maratonista', longo.aluno_nome, 'um treino de ' + minTxt(longo.duracao_min)]);
+    var cheio = daSemana.slice().sort(function (a, b) { return (b.exercicios || 0) - (a.exercicios || 0); })[0];
+    if (cheio && cheio.exercicios) itens.push(['🏋️', 'Treino mais completo', cheio.aluno_nome, cheio.exercicios + (cheio.exercicios === 1 ? ' exercício' : ' exercícios') + ' em um treino']);
+    var cedo = daSemana.slice().sort(function (a, b) { var x = inicioDe(a), y = inicioDe(b); return (x.getHours() * 60 + x.getMinutes()) - (y.getHours() * 60 + y.getMinutes()); })[0];
+    if (cedo) itens.push(['🌅', 'Madrugador', cedo.aluno_nome, 'começou às ' + hhmm(inicioDe(cedo))]);
+    var tarde = daSemana.slice().sort(function (a, b) { var x = inicioDe(a), y = inicioDe(b); return (y.getHours() * 60 + y.getMinutes()) - (x.getHours() * 60 + x.getMinutes()); })[0];
+    if (tarde && tarde !== cedo) itens.push(['🦉', 'Coruja', tarde.aluno_nome, 'começou às ' + hhmm(inicioDe(tarde))]);
+    if (!itens.length) return '<div class="card"><h3>Destaques</h3><p class="sub" style="margin:6px 0 0">Os destaques aparecem assim que a turma começar a treinar nesta semana. 😉</p></div>';
+    return '<div class="card"><div class="card-titulo"><h3>Destaques da semana</h3></div><div class="destaques-fun">' + itens.map(function (x) {
+      return '<div class="df"><span class="df-emoji">' + x[0] + '</span><div class="cresce"><div class="df-tit">' + x[1] + '</div><div class="trunc"><b>' + esc(nomeCurto(x[2])) + '</b></div><div class="sub peq">' + esc(x[3]) + '</div></div></div>';
+    }).join('') + '</div></div>';
+  }
+
+  // Estatísticas de uma pessoa (estilo Strava) com comparação com você
+  function abrirPessoa(p, eu, pessoas) {
+    var st = p.st, meu = pessoas.filter(function (x) { return x.id === eu.id; })[0], comp = meu && p.id !== eu.id ? meu.st : null;
+    function linha(rot, v, vMeu, fmt) {
+      fmt = fmt || function (x) { return x; };
+      var mais = comp != null && vMeu != null ? (vMeu > v ? 'eu' : vMeu < v ? 'ele' : '') : '';
+      return '<tr><td class="sub">' + rot + '</td><td class="' + (mais === 'ele' ? 'lider' : '') + '"><b>' + fmt(v) + '</b></td>' +
+        (comp ? '<td class="' + (mais === 'eu' ? 'lider' : '') + '">' + (vMeu != null ? fmt(vMeu) : '–') + '</td>' : '') + '</tr>';
+    }
+    var tab = '<table class="tab-comp"><thead><tr><th></th><th>' + esc(nomeCurto(p.nome)) + '</th>' + (comp ? '<th>Você</th>' : '') + '</tr></thead><tbody>' +
+      linha('Treinos na semana', st.treinos, comp && comp.treinos) + linha('Dias treinados na semana', st.dias, comp && comp.dias) +
+      linha('Tempo na semana', st.minutos, comp && comp.minutos, minTxt) + linha('Treinos em 30 dias', st.mes, comp && comp.mes) +
+      linha('Sequência atual (dias)', st.seqAtual, comp && comp.seqAtual) + linha('Maior sequência (dias)', st.seqMaior, comp && comp.seqMaior) +
+      linha('Recordes na semana', st.recordes, comp && comp.recordes) + linha('Treino mais longo', st.maisLongo, comp && comp.maisLongo, minTxt) + '</tbody></table>';
+    var extra = '<div class="sub peq mt">' + (st.ultimo ? '🕒 Último treino ' + U.relativo(st.ultimo) : 'Ainda sem treinos registrados') +
+      (st.favorito ? '<br>❤️ Treino mais feito: <b>' + esc(st.favorito.nome) + '</b> (' + st.favorito.vezes + '×)' : '') +
+      (st.periodo ? '<br>🌤️ Costuma treinar de <b>' + st.periodo + '</b>' : '') + (st.treinos ? '<br>⏳ Média de ' + minTxt(st.media) + ' por treino' : '') + '</div>';
+    return U.modal({ titulo: p.nome + (p.id === eu.id ? ' (você)' : ''), html: tab + extra, botoes: [{ texto: 'Fechar', valor: null }] });
+  }
+
+  // Chat em conjunto da turma
+  function montarChatTurma(box, g, eu) {
+    box.innerHTML = '<div class="chat chat-turma"><div class="chat-msgs" id="msgsTurma"><div class="spinner"></div></div>' +
+      '<form class="chat-form" id="formTurma"><textarea id="txtTurma" placeholder="Mensagem para a turma..." maxlength="2000" rows="1"></textarea>' +
+      '<button class="btn btn-primario" type="submit" aria-label="Enviar">' + ic('direita') + '</button></form></div>';
+    var chat = $('.chat', box), caixa = $('#msgsTurma', box), txt = $('#txtTurma', box), ultimaAss = '';
+    function ajustar() {
+      if (!document.body.contains(chat)) return;
+      var vv = window.visualViewport, vh = vv ? vv.height : window.innerHeight, nav = document.getElementById('nav'), navH = 0;
+      if (nav && getComputedStyle(nav).position === 'fixed' && nav.getBoundingClientRect().top > window.innerHeight / 2) navH = nav.offsetHeight;
+      chat.style.height = Math.max(260, vh - chat.getBoundingClientRect().top - navH - 10) + 'px';
+    }
+    setTimeout(ajustar, 0); window.addEventListener('resize', ajustar);
+    function cor(id) { var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360; return 'hsl(' + h + ',70%,62%)'; }
+    function desenhar(lista) {
+      var ass = lista.map(function (m) { return m.id; }).join(',');
+      if (ass === ultimaAss) return; ultimaAss = ass;
+      var perto = caixa.scrollHeight - caixa.scrollTop - caixa.clientHeight < 80, html = '', dia = '';
+      if (!lista.length) html = '<div class="vazio" style="margin:auto;text-align:center"><p class="sub">Ninguém falou ainda. Mande o primeiro “bom treino” para a turma! 💪</p></div>';
+      lista.forEach(function (m, i) {
+        var k = U.chaveDia(m.criado_em), minha = m.remetente_id === eu.id;
+        if (k !== dia) { dia = k; html += '<div class="chat-dia">' + esc(rotuloDia(m.criado_em)) + '</div>'; }
+        var anterior = lista[i - 1], novoAutor = !anterior || anterior.remetente_id !== m.remetente_id || U.chaveDia(anterior.criado_em) !== k;
+        html += '<div class="bolha ' + (minha ? 'minha' : 'dele') + '">' + (!minha && novoAutor ? '<b class="bolha-autor" style="color:' + cor(m.remetente_id) + '">' + esc(m.remetente_nome) + '</b>' : '') +
+          esc(m.texto) + '<span class="hora">' + U.horaBR(m.criado_em) + '</span></div>';
+      });
+      caixa.innerHTML = html;
+      if (perto || !caixa._visto) caixa.scrollTop = caixa.scrollHeight;
+      caixa._visto = true;
+    }
+    function carregar() { return API.listarMensagensGrupo(g.id, 200).then(desenhar).catch(function (e) { if (!caixa._visto) caixa.innerHTML = '<div class="msg msg-erro">' + esc(e.message) + '</div>'; }); }
+    carregar();
+    var t = setInterval(function () { if (!document.body.contains(chat)) { clearInterval(t); window.removeEventListener('resize', ajustar); return; } carregar(); }, 6000);
+    App.aoSair(function () { clearInterval(t); window.removeEventListener('resize', ajustar); });
+    $('#formTurma', box).onsubmit = function (e) {
+      e.preventDefault();
+      var v = txt.value.trim(); if (!v) return;
+      txt.value = ''; txt.focus();
+      API.enviarMensagemGrupo(g.id, v).then(function () { ultimaAss = ''; caixa._visto = false; return carregar(); }).catch(function (er) { txt.value = v; U.erro(er); });
+    };
+    txt.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); $('#formTurma', box).requestSubmit(); } });
+  }
+
+  var abaTurmaAtual = 'resumo', modoRank = 'treinos';
+  // Monta as abas Resumo / Atividades / Chat (/ Integrantes) dentro de "raiz"
+  function painelTurma(raiz, c) {
+    var pessoas = dadosTurma(c.membros, c.feed, c.eu), abas = [['resumo', 'Resumo'], ['atividades', 'Atividades'], ['chat', 'Chat']];
+    if (c.integrantesHtml) abas.push(['integrantes', 'Integrantes']);
+    if (!abas.some(function (a) { return a[0] === abaTurmaAtual; })) abaTurmaAtual = 'resumo';
+    function pintar() {
+      raiz.innerHTML = '<div class="abas" id="abasTurma">' + abas.map(function (a) {
+        return '<button type="button" class="aba ' + (a[0] === abaTurmaAtual ? 'ativa' : '') + '" data-at="' + a[0] + '">' + a[1] + '</button>';
+      }).join('') + '</div><div id="corpoTurma"></div>';
+      $$('[data-at]', raiz).forEach(function (b) { b.onclick = function () { abaTurmaAtual = b.dataset.at; pintar(); }; });
+      var corpo = $('#corpoTurma', raiz);
+      if (abaTurmaAtual === 'resumo') {
+        corpo.innerHTML = resumoHtml(c.membros, c.feed) + resumoSemanaHtml(pessoas, c.feed) + '<div id="rankBox">' + rankingHtml(pessoas, modoRank, c.eu.id) + '</div>' + destaquesHtml(pessoas, c.feed) + (c.extraResumo || '');
+        corpo.onclick = function (ev) {
+          var r = ev.target.closest('[data-rank]');
+          if (r) { modoRank = r.dataset.rank; $('#rankBox', corpo).innerHTML = rankingHtml(pessoas, modoRank, c.eu.id); return; }
+          var p = ev.target.closest('[data-pessoa]');
+          if (p) abrirPessoa(pessoas.filter(function (x) { return x.id === p.dataset.pessoa; })[0], c.eu, pessoas);
+        };
+      } else if (abaTurmaAtual === 'atividades') corpo.innerHTML = feedHtml(c.feed, c.eu.id);
+      else if (abaTurmaAtual === 'chat') {
+        if (!c.g) corpo.innerHTML = '<div class="card">' + U.vazio('chat', 'Escolha uma turma acima para conversar com ela.') + '</div>';
+        else montarChatTurma(corpo, c.g, c.eu);
+      } else corpo.innerHTML = c.integrantesHtml;
+      if (c.aoPintar) c.aoPintar(corpo, abaTurmaAtual);
+    }
+    pintar();
+  }
+
   /* ---------- Aluno: #/turma ---------- */
   var selTurma = '';   // id da turma escolhida ('' = todas)
 
@@ -245,10 +472,10 @@
 
         function carregar() {
           var box = $('#turmaBox', el);
-          return Promise.all([g ? API.listarMembrosGrupo(g.id) : Promise.resolve(null), g ? API.feedGrupo(g.id, 80) : API.feedComunidade(80)]).then(function (r) {
+          return Promise.all([g ? API.listarMembrosGrupo(g.id) : Promise.resolve(null), g ? API.feedGrupo(g.id, 300) : API.feedComunidade(300)]).then(function (r) {
             var membros = r[0], feed = r[1];
-            box.innerHTML = resumoHtml(membros, feed) + '<h2 style="margin:18px 0 6px">Atividades</h2>' + feedHtml(feed, eu.id) +
-              (membros ? '<details class="card mt"><summary><b>Integrantes</b> <span class="sub">(' + membros.length + ')</span></summary><div class="mt">' + membrosHtml(membros) + '</div></details>' : '');
+            painelTurma(box, { g: g, membros: membros, feed: feed, eu: eu,
+              extraResumo: membros ? '<details class="card"><summary><b>Integrantes</b> <span class="sub">(' + membros.length + ')</span></summary><div class="mt">' + membrosHtml(membros) + '</div></details>' : '' });
           }).catch(function (e) { box.innerHTML = '<div class="msg msg-erro">' + esc(e.message) + '</div>'; });
         }
       }
@@ -304,17 +531,24 @@
       if (!g) throw new Error('Turma não encontrada.');
       var pode = eu.papel === 'admin' || g.dono_id === eu.id;
 
-      return Promise.all([API.listarMembrosGrupo(g.id), API.feedGrupo(g.id, 100)]).then(function (r) {
+      return Promise.all([API.listarMembrosGrupo(g.id), API.feedGrupo(g.id, 300)]).then(function (r) {
         var membros = r[0], feed = r[1];
         el.innerHTML = '<div class="pagina"><a class="voltar" href="#/turmas">' + ic('esquerda', 'p') + 'Turmas</a>' +
           '<div class="cabecalho-pagina"><div><h1>' + esc(g.nome) + '</h1>' + (g.descricao ? '<p class="sub">' + esc(g.descricao) + '</p>' : '') + '</div>' +
           (pode ? '<div class="btns"><button class="btn btn-peq" id="btnEditTurma">' + ic('editar', 'p') + 'Editar</button>' +
             '<button class="btn btn-peq btn-perigo" id="btnExcTurma">' + ic('lixo', 'p') + 'Excluir</button></div>' : '') + '</div>' +
-          resumoHtml(membros, feed) +
-          '<div class="linha entre mb mt"><h2 style="margin:0">Integrantes <span class="sub">(' + membros.length + ')</span></h2>' +
+          '<div id="painelEquipe"></div></div>';
+        var integrantes = '<div class="linha entre mb"><h2 style="margin:0">Integrantes <span class="sub">(' + membros.length + ')</span></h2>' +
             (pode ? '<button class="btn btn-primario btn-peq" id="btnAddMembros">' + ic('mais', 'p') + 'Adicionar alunos</button>' : '') + '</div>' +
-          membrosHtml(membros, { remover: pode }) +
-          '<h2 style="margin:22px 0 6px">Atividades</h2>' + feedHtml(feed, eu.id) + '</div>';
+          membrosHtml(membros, { remover: pode });
+        function ligarIntegrantes(corpo, aba) {
+          if (aba !== 'integrantes' || !pode) return;
+          $$('[data-remover]', corpo).forEach(function (b) {
+            b.onclick = function () { API.removerDoGrupo(g.id, b.dataset.remover).then(function () { App.navegar(); }).catch(U.erro); };
+          });
+          $('#btnAddMembros', corpo).onclick = function () { adicionarAlunos(g, membros).then(function (n) { if (n) App.navegar(); }).catch(U.erro); };
+        }
+        painelTurma($('#painelEquipe', el), { g: g, membros: membros, feed: feed, eu: eu, integrantesHtml: integrantes, aoPintar: ligarIntegrantes });
 
         if (!pode) return;
         $('#btnEditTurma', el).onclick = function () { formTurma(g).then(function (ok) { if (ok) App.navegar(); }).catch(U.erro); };
@@ -322,12 +556,6 @@
           U.confirmar('Excluir turma', 'Excluir <b>' + esc(g.nome) + '</b>? Os alunos continuam com seus treinos; só a turma e o feed dela deixam de existir.', 'Excluir', true)
             .then(function (ok) { if (ok) return API.excluirGrupo(g.id).then(function () { U.toast('Turma excluída.', 'ok'); App.ir('/turmas'); }); }).catch(U.erro);
         };
-        $$('[data-remover]', el).forEach(function (b) {
-          b.onclick = function () {
-            API.removerDoGrupo(g.id, b.dataset.remover).then(function () { App.navegar(); }).catch(U.erro);
-          };
-        });
-        $('#btnAddMembros', el).onclick = function () { adicionarAlunos(g, membros).then(function (n) { if (n) App.navegar(); }).catch(U.erro); };
       });
     });
   }, 'equipe');
