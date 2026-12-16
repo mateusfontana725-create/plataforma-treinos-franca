@@ -546,3 +546,9 @@ html { scroll-padding-top: calc(var(--topo-h) + var(--sessao-h, 0px) + 12px); }
 .tab-comp th:first-child,.tab-comp td:first-child{text-align:left}
 .tab-comp td.lider{color:var(--ok)}
 .bolha-autor{display:block;font-size:.74rem;margin-bottom:2px}
+
+.metas{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.meta{flex:1 1 90px;min-width:0;background:var(--bg-2);border:1px solid var(--borda);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.meta-rot{font-size:.68rem;text-transform:uppercase;letter-spacing:.5px;color:var(--acento-t);font-weight:800}
+.meta-val{font-size:1.25rem;font-weight:900;line-height:1.15;overflow-wrap:anywhere}
+.foco-corpo .meta-val{font-size:1.6rem}

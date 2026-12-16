@@ -43,16 +43,34 @@
     }).join('');
   }
   function modDe(t) { return window.MODALIDADES[t && t.modalidade] || window.MODALIDADES.musculacao; }
+  // O que mais importa em cada modalidade, na ordem em que aparece (os 3 primeiros preenchidos ganham destaque)
+  var PRIORIDADE = {
+    musculacao: ['series', 'repeticoes', 'carga', 'descanso'],
+    corrida: ['distancia', 'duracao', 'ritmo', 'series', 'descanso'],
+    natacao: ['distancia', 'estilo', 'ritmo', 'series', 'descanso'],
+    ciclismo: ['duracao', 'distancia', 'ritmo', 'series', 'descanso'],
+    funcional: ['series', 'repeticoes', 'duracao', 'carga', 'descanso'],
+    livre: ['duracao', 'series']
+  };
+  var SERIES_ROTULO = { musculacao: 'Marque cada série feita', corrida: 'Marque cada repetição feita', natacao: 'Marque cada repetição nadada', ciclismo: 'Marque cada repetição pedalada', funcional: 'Marque cada volta feita', livre: 'Marque cada série feita' };
+  function idDe(M) { return Object.keys(window.MODALIDADES).filter(function (k) { return window.MODALIDADES[k] === M; })[0] || 'musculacao'; }
   function chips(e, M) {
     M = M || window.MODALIDADES.musculacao;
-    return M.campos.map(function (c) {
-      var rot = c[1];
-      if (c[0] === 'repeticoes' && M === window.MODALIDADES.musculacao) rot = (e.tipo === 'tempo' || (!e.tipo && ehTempo(e.repeticoes))) ? 'Tempo' : 'Reps';
-      if (c[0] === 'series' && M === window.MODALIDADES.musculacao) rot = 'Séries';
-      return [c[0], rot];
-    }).filter(function (c) { return e[c[0]]; })
-      .map(function (c) { return '<span class="chip"><b>' + c[1] + '</b>' + esc(e[c[0]]) + '</span>'; }).join('') +
-      (e.metodo ? '<span class="chip"><b>Método</b>' + esc(e.metodo) + '</span>' : '');
+    var id = idDe(M), rotulos = {};
+    M.campos.forEach(function (c) { rotulos[c[0]] = c[1]; });
+    if (id === 'musculacao') {
+      rotulos.repeticoes = (e.tipo === 'tempo' || (!e.tipo && ehTempo(e.repeticoes))) ? 'Tempo' : 'Reps';
+      rotulos.series = 'Séries';
+    }
+    var ordem = (PRIORIDADE[id] || []).filter(function (c) { return e[c] && rotulos[c] && !(c === 'series' && id !== 'musculacao' && String(e[c]).trim() === '1'); });
+    M.campos.forEach(function (c) { if (c[0] === 'series' && id !== 'musculacao' && String(e.series).trim() === '1') e = Object.assign({}, e, { series: '' }); });
+    M.campos.forEach(function (c) { if (e[c[0]] && ordem.indexOf(c[0]) < 0) ordem.push(c[0]); });
+    var grandes = ordem.slice(0, 3), pequenos = ordem.slice(3);
+    return '<div class="metas">' + grandes.map(function (c) {
+        return '<div class="meta"><span class="meta-rot">' + esc(rotulos[c]) + '</span><span class="meta-val">' + esc(e[c]) + '</span></div>';
+      }).join('') + '</div>' +
+      (pequenos.length || e.metodo ? '<div class="chips">' + pequenos.map(function (c) { return '<span class="chip"><b>' + esc(rotulos[c]) + '</b>' + esc(e[c]) + '</span>'; }).join('') +
+        (e.metodo ? '<span class="chip"><b>Método</b>' + esc(e.metodo) + '</span>' : '') + '</div>' : '');
   }
   function linkVideo(e) {
     var u = U.urlSegura(e.video_url);
@@ -278,11 +296,11 @@
     var mapa = window.Comunidade.mapaCargas(registros);
     el.innerHTML = '<div class="pagina">' +
       '<a class="voltar" href="#/inicio">' + ic('esquerda', 'p') + 'Início</a>' +
-      '<h1>' + esc(t.nome) + '</h1><p class="sub">' + (o.subtitulo || '') + t.exercicios.length + (o.biblioteca ? ' etapa' : ' exercício') + (t.exercicios.length === 1 ? '' : 's') + '</p>' +
+      '<h1>' + esc(t.nome) + '</h1><p class="sub">' + (o.subtitulo || '') + t.exercicios.length + ' ' + (t.exercicios.length === 1 ? modDe(t).item.toLowerCase() : modDe(t).itens) + '</p>' +
       (t.descricao ? '<div class="msg msg-aviso mb">' + esc(t.descricao) + '</div>' : '<div class="mb"></div>') +
       htmlBlocos(t.exercicios, function (e, i) {
         return '<div class="ex"><div class="ex-cab"><span class="ex-num">' + (i + 1) + '</span><div class="cresce">' +
-          '<div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e, modDe(t)) + '</div>' +
+          '<div class="ex-nome">' + esc(e.exercicio) + '</div>' + chips(e, modDe(t)) +
           (modDe(t).cargaSessao ? ultimoRecordeHtml(mapa[chaveEx(e.exercicio)]) : '') +
           (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') +
           '</div></div>' + linkVideo(e) + '</div>';
@@ -395,8 +413,9 @@
     function exHtml(e, i) {
         var p = progresso[e.id];
         return '<div class="ex" data-ex="' + e.id + '"><div class="ex-cab"><button class="ex-num" data-feito style="border:0;cursor:pointer" aria-label="Marcar como feito">' + (i + 1) + '</button>' +
-          '<div class="cresce"><div class="ex-nome">' + esc(e.exercicio) + '</div><div class="chips">' + chips(e, modDe(treino)) + '</div>' +
+          '<div class="cresce"><div class="ex-nome">' + esc(e.exercicio) + '</div>' + chips(e, modDe(treino)) +
           (e.observacao ? '<div class="ex-obs">' + esc(e.observacao) + '</div>' : '') + '</div></div>' + linkVideo(e) +
+          (p.series.length > 1 || modDe(treino) !== window.MODALIDADES.musculacao ? '<div class="sub peq" style="margin-top:10px">' + (SERIES_ROTULO[idDe(modDe(treino))] || 'Marque cada série feita') + '</div>' : '') +
           '<div class="series">' + p.series.map(function (ok, j) {
             return '<button class="serie ' + (ok ? 'ok' : '') + '" data-serie="' + j + '" aria-label="Série ' + (j + 1) + '">' + (ok ? '✓' : j + 1) + '</button>';
           }).join('') + '</div>' +
@@ -440,7 +459,7 @@
           $('[data-feito]', box).innerHTML = p.feito ? '✓' : String(treino.exercicios.indexOf(e) + 1);
         }
       });
-      $('#txtProg', el).textContent = feitos + ' de ' + total + ' exercícios';
+      $('#txtProg', el).textContent = feitos + ' de ' + total + ' ' + (total === 1 ? modDe(treino).item.toLowerCase() : modDe(treino).itens);
       $('#barra', el).style.width = (total ? feitos / total * 100 : 0) + '%';
       return feitos;
     }
@@ -562,7 +581,7 @@
           // bi-set: sem descanso entre os exercícios do bloco; descansa depois do último
           var gBloco = blocos[blocoDo[treino.exercicios.indexOf(e)]];
           var ultimoDoBloco = treino.exercicios[gBloco[gBloco.length - 1]] === e;
-          if (acabouTudo) { pararDescanso(); U.toast('<b>Todos os exercícios feitos! 🎉</b>Toque em "Finalizar treino".', 'ok'); }
+          if (acabouTudo) { pararDescanso(); U.toast('<b>Tudo feito! 🎉</b>Toque em "Finalizar treino".', 'ok'); }
           else if (ultimoDoBloco) {
             var segD = descansoDe(e);
             if (segD > 0) iniciarDescanso(segD);
