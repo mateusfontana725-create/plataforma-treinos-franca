@@ -590,3 +590,19 @@ html { scroll-padding-top: calc(var(--topo-h) + var(--sessao-h, 0px) + 12px); }
 .drawer-lista a.ativo{background:var(--acento-bg);color:var(--acento-t)}
 .drawer-sep{height:1px;background:var(--borda);margin:6px 4px}
 @keyframes dEntra{from{transform:translateX(30px);opacity:0}}@keyframes dFade{from{opacity:0}}
+
+/* Carrossel de seções (celular) */
+.secoes{position:sticky;top:var(--topo-h);z-index:25;display:flex;align-items:center;justify-content:center;gap:10px;height:26px;background:var(--topo-bg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--borda)}
+.secoes[hidden]{display:none}
+.secao-nome{font-size:.72rem;font-weight:800;color:var(--texto-2);text-transform:uppercase;letter-spacing:.5px}
+.secao-pontos{display:flex;gap:6px;align-items:center}
+.secao-pontos .ponto{width:7px;height:7px;padding:0;border:0;border-radius:99px;background:var(--borda);cursor:pointer;transition:width .2s,background .2s}
+.secao-pontos .ponto.ativo{width:18px;background:var(--acento)}
+@media (min-width:900px){.secoes{display:none}}
+.conteudo{transition:transform .11s ease-in,opacity .11s ease-in}
+.conteudo.sai-esq{transform:translateX(-36px);opacity:0}
+.conteudo.sai-dir{transform:translateX(36px);opacity:0}
+.conteudo.entra-dir{animation:secEntraDir .25s ease-out}
+.conteudo.entra-esq{animation:secEntraEsq .25s ease-out}
+@keyframes secEntraDir{from{transform:translateX(40px);opacity:0}}
+@keyframes secEntraEsq{from{transform:translateX(-40px);opacity:0}}

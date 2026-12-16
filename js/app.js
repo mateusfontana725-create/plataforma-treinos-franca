@@ -238,8 +238,10 @@
     if (!alvo) { ir('/'); return; }
     montarCasca();
     atualizarNav(caminho);
+    pintarSecoes(caminho);
     var cont = $('#conteudo');
     carregando(cont);
+    if (entrada) { var cls = entrada > 0 ? 'entra-dir' : 'entra-esq'; entrada = 0; cont.classList.add(cls); setTimeout(function () { cont.classList.remove(cls); }, 260); }
     window.scrollTo(0, 0);
     Promise.resolve().then(function () { return alvo.fn(cont, params); }).catch(function (e) {
       cont.innerHTML = '<div class="pagina"><div class="msg msg-erro">' + esc(e.message || e) + '</div></div>';
@@ -366,6 +368,71 @@
     ];
   }
 
+
+  /* ================================================================
+   * Carrossel de seções: arrastar para o lado troca de tela (celular)
+   * ================================================================ */
+  var swipeLigado = false, entrada = 0;
+  function secoesDoPerfil() { var p = API.perfil(); return p ? itensNav(p).map(function (it) { return { rota: it[0], nome: it[2] }; }) : []; }
+  function indiceSecao(caminho) {
+    var l = secoesDoPerfil();
+    for (var i = 0; i < l.length; i++) if (l[i].rota === caminho) return i;   // só nas telas principais (não nas internas)
+    return -1;
+  }
+  function pintarSecoes(caminho) {
+    var box = $('#secoes'); if (!box) return;
+    var l = secoesDoPerfil(), i = indiceSecao(caminho);
+    box.hidden = i < 0;
+    if (i < 0) return;
+    box.innerHTML = '<span class="secao-nome">' + esc(l[i].nome) + '</span><span class="secao-pontos">' + l.map(function (s, k) {
+      return '<button type="button" class="ponto' + (k === i ? ' ativo' : '') + '" data-sec="' + s.rota + '" aria-label="' + esc(s.nome) + '"></button>';
+    }).join('') + '</span>';
+  }
+  function irSecao(dir) {
+    var caminho = (location.hash || '#/').slice(1), i = indiceSecao(caminho), l = secoesDoPerfil(), j = i + dir;
+    var cont = $('#conteudo');
+    if (i < 0 || !cont) return false;
+    if (j < 0 || j >= l.length) return false;
+    entrada = dir;
+    cont.classList.add(dir > 0 ? 'sai-esq' : 'sai-dir');
+    setTimeout(function () { cont.classList.remove('sai-esq', 'sai-dir'); ir(l[j].rota); }, 110);
+    return true;
+  }
+  function ligarSwipe() {
+    if (swipeLigado) return; swipeLigado = true;
+    var x0 = 0, y0 = 0, t0 = 0, ativo = false, travado = false;
+    function rolavelX(el) {
+      for (var n = el; n && n !== document.body; n = n.parentElement) {
+        if (/^(INPUT|TEXTAREA|SELECT|VIDEO|IFRAME)$/.test(n.tagName) || n.hasAttribute('data-noswipe') || n.classList.contains('grafico')) return true;
+        var o = getComputedStyle(n).overflowX;
+        if ((o === 'auto' || o === 'scroll') && n.scrollWidth > n.clientWidth + 2) return true;
+      }
+      return false;
+    }
+    document.addEventListener('touchstart', function (e) {
+      ativo = false; travado = false;
+      if (e.touches.length !== 1 || window.innerWidth >= 900) return;
+      if (document.querySelector('.drawer-fundo, .modal-fundo, .tour, .foco:not([hidden]), #fpRaiz')) return;
+      if (indiceSecao((location.hash || '#/').slice(1)) < 0) return;
+      if (!e.target.closest('#conteudo') || rolavelX(e.target)) return;
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); ativo = true;
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (!ativo || travado) return;
+      var dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+      if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { travado = true; return; }   // é rolagem vertical
+    }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      if (!ativo || travado) return; ativo = false;
+      var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0, ms = Date.now() - t0;
+      var rapido = Math.abs(dx) > 40 && ms < 350;
+      if ((Math.abs(dx) > 80 || rapido) && Math.abs(dx) > Math.abs(dy) * 1.6) irSecao(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-sec]'); if (b) ir(b.dataset.sec);
+    });
+  }
+
   function montarCasca() {
     if (cascaMontada) return;
     cascaMontada = true;
@@ -379,6 +446,7 @@
         '<a class="btn-icone" href="#/notificacoes" aria-label="Notificações">' + ic('sino') + '<span class="contador oculto" data-cont="notificacoes"></span></a>' +
         '<button class="btn-icone" id="btnMenu" type="button" aria-label="Menu">' + ic('menu') + '<span class="contador oculto" data-cont="mensagens"></span></button>' +
       '</div></header>' +
+      '<div class="secoes" id="secoes" hidden></div>' +
       '<div class="layout">' +
         '<nav class="nav" id="nav">' + itensNav(p).map(function (it) {
           return '<a href="#' + it[0] + '" data-rota="' + it[0] + '">' + ic(it[1]) + '<span>' + it[2] + '</span>' +
@@ -387,6 +455,7 @@
         '<main class="conteudo" id="conteudo"></main>' +
       '</div>';
     $('#btnMenu').onclick = abrirMenu;
+    ligarSwipe();
     pintarContadores();
   }
 
