@@ -106,11 +106,11 @@
       var noMes = concluidas.filter(function (s) { return new Date(s.iniciado_em) >= mes; }).length;
       var seq = sequencia(sessoes);
       // sugere o próximo treino da sequência (depois do último treino do plano concluído)
-      // cada aba (por padrão, a modalidade do treino) tem a sua fila: o próximo é o seguinte ao último concluído DELA
+      // fila = mesma aba + mesma modalidade: o próximo é o seguinte ao último concluído DELA
       var filas = [], proximos = {}, porChave = {};
       treinos.forEach(function (t) {
         var g = window.grupoDoTreino(t);
-        if (!porChave[g.chave]) { porChave[g.chave] = { chave: g.chave, rotulo: g.rotulo, itens: [] }; filas.push(porChave[g.chave]); }
+        if (!porChave[g.chave]) { porChave[g.chave] = { chave: g.chave, aba: g.aba, mod: g.mod, itens: [] }; filas.push(porChave[g.chave]); }
         porChave[g.chave].itens.push(t);
       });
       filas.forEach(function (f) {
@@ -123,12 +123,16 @@
       var hora = new Date().getHours();
       var saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
 
-      // abas: uma por modalidade/aba em que o aluno tem treino + Biblioteca
-      var abas = filas.map(function (f) { return { id: 'a:' + f.chave, rotulo: f.rotulo }; });
+      // abas: "Meu treino" (treinos sem aba) + uma por aba nomeada pelo professor + Biblioteca
+      var nomesAbas = [];
+      treinos.forEach(function (t) { if (t.aba && nomesAbas.indexOf(t.aba) < 0) nomesAbas.push(t.aba); });
+      var abas = [];
+      if (!nomesAbas.length || treinos.some(function (t) { return !t.aba; })) abas.push({ id: '', rotulo: 'Meu treino' });
+      nomesAbas.forEach(function (n) { abas.push({ id: 'a:' + n, rotulo: n }); });
       if (prontos.length) abas.push({ id: BIB, rotulo: 'Biblioteca' });
       var atual = lerAba();
       if (atual === null && !treinos.length && prontos.length) atual = BIB;
-      if (!abas.some(function (a) { return a.id === atual; })) atual = abas.length ? abas[0].id : '';
+      if (!abas.some(function (a) { return a.id === atual; })) atual = abas[0].id;
 
       function cardTreino(t, i) {
         var ultimaVez = concluidas.filter(function (s) { return s.treino_id === t.id; })[0];
@@ -138,17 +142,28 @@
           (proximos[t.id] && !aberta ? '<span class="badge badge-acento">Próximo</span>' : '') + ic('direita', 'p chevron') + '</div></a>';
       }
 
-      // destaque: o próximo treino da fila da aba aberta
+      // destaque: o próximo treino da fila (modalidade) dentro da aba aberta
       function destaqueHtml(f) {
         if (!f || aberta) return '';
-        var s0 = f.proximo, M = window.MODALIDADES[s0.modalidade] || window.MODALIDADES.musculacao;
+        var s0 = f.proximo, M = window.MODALIDADES[f.mod];
         var ultimaVez = concluidas.filter(function (s) { return s.treino_id === s0.id; })[0];
         return '<a class="destaque-treino" href="#/treino/' + s0.id + '"><div class="sub peq" style="color:inherit;opacity:.85">' + ic('play', 'p') +
-          ' Próximo treino de ' + esc(f.rotulo) + (f.itens.length > 1 ? ' · ' + (f.itens.indexOf(s0) + 1) + ' de ' + f.itens.length : '') + '</div>' +
+          ' Próximo treino de ' + esc(M.curto || M.nome) + (f.itens.length > 1 ? ' · ' + (f.itens.indexOf(s0) + 1) + ' de ' + f.itens.length : '') + '</div>' +
           '<div class="dt-nome">' + esc(s0.nome) + '</div>' +
           '<div class="dt-info">' + s0.exercicios.length + ' ' + (s0.exercicios.length === 1 ? M.item.toLowerCase() : M.itens) +
           (ultimaVez ? ' · feito ' + U.relativo(ultimaVez.iniciado_em) : ' · ainda não feito') + '</div>' +
           '<span class="btn btn-grande btn-bloco dt-btn">Ver e começar' + ic('direita', 'p') + '</span></a>';
+      }
+
+      // agrupa os treinos prontos por título (categoria), mantendo a ordem de cada grupo
+      function blocosBib(lista) {
+        var ordem = [], mapa = {};
+        lista.forEach(function (m) {
+          var c = m.categoria || 'Outros';
+          if (!mapa[c]) { mapa[c] = { titulo: c, itens: [] }; ordem.push(mapa[c]); }
+          mapa[c].itens.push(m);
+        });
+        return ordem;
       }
 
       function painel() {
@@ -159,17 +174,22 @@
           return (cats.length > 1 ? '<div class="cat-chips">' + [''].concat(cats).map(function (c) {
               return '<button type="button" class="' + (c === catBiblioteca ? 'ativa' : '') + '" data-cat="' + esc(c) + '">' + esc(c || 'Todos') + '</button>';
             }).join('') + '</div>' : '') +
-            '<div class="lista">' + lista.map(function (m) {
+            blocosBib(lista).map(function (b) { return (catBiblioteca ? '' : '<h3 class="titulo-fila">' + esc(b.titulo.toUpperCase()) + '</h3>') + '<div class="lista">' + b.itens.map(function (m) {
               var vez = concluidas.filter(function (s) { return s.modelo_id === m.id; })[0];
               return '<a class="treino-card" href="#/pronto/' + m.id + '"><div class="linha nowrap"><div class="letra">' + esc((m.categoria || m.nome).charAt(0).toUpperCase()) + '</div>' +
                 '<div class="cresce"><div class="titulo trunc"><b>' + esc(m.nome) + '</b></div><div class="sub peq">' + esc(m.categoria || 'Treino pronto') + ' · ' +
                 m.exercicios.length + ' etapa' + (m.exercicios.length === 1 ? '' : 's') + (vez ? ' · feito ' + U.relativo(vez.iniciado_em) : '') + '</div></div>' + ic('direita', 'p chevron') + '</div></a>';
-            }).join('') + '</div>';
+            }).join('') + '</div>'; }).join('');
         }
-        var fa = filas.filter(function (f) { return 'a:' + f.chave === atual; })[0];
-        var lista2 = fa ? fa.itens : [];
-        return lista2.length ? destaqueHtml(fa) + (lista2.length > 1 ? '<h3 style="margin:14px 0 8px">Todos os treinos de ' + esc(fa.rotulo) + '</h3>' : '') +
-            '<div class="lista">' + lista2.map(function (t, i) { return cardTreino(t, i); }).join('') + '</div>'
+        // blocos por modalidade dentro da aba: título, próximo treino e lista de cada uma
+        var daAba = filas.filter(function (f) { return atual === '' ? !f.aba : ('a:' + f.aba) === atual; });
+        var blocosAba = [];
+        window.ORDEM_MODALIDADES.forEach(function (k) { daAba.forEach(function (f) { if (f.mod === k) blocosAba.push(f); }); });
+        return blocosAba.length ? blocosAba.map(function (f) {
+            var M = window.MODALIDADES[f.mod];
+            return '<h3 class="titulo-fila">' + esc((M.curto || M.nome).toUpperCase()) + '</h3>' + destaqueHtml(f) +
+              '<div class="lista">' + f.itens.map(function (t) { return cardTreino(t, f.itens.indexOf(t)); }).join('') + '</div>';
+          }).join('')
           : '<div class="card">' + U.vazio('haltere', treinos.length ? 'Nenhum treino nesta aba.' :
             'Seu professor ainda não montou seu treino. Você vai receber um aviso quando estiver pronto.' + (prontos.length ? ' Enquanto isso, veja a aba Biblioteca.' : '')) + '</div>';
       }
@@ -360,6 +380,13 @@
       '<div class="centro mt"><button class="btn btn-fantasma btn-peq" id="btnCancelar">Cancelar este treino</button></div>' +
       '</div><div id="descanso"></div>';
 
+    // altura do cabeçalho fixo: usada para a lista nunca ficar por baixo dele
+    (function () {
+      var topo = $('.sessao-topo', el);
+      function medir() { document.documentElement.style.setProperty('--sessao-h', (topo ? topo.offsetHeight : 0) + 'px'); }
+      medir();
+      if (window.ResizeObserver && topo) { var ro = new ResizeObserver(medir); ro.observe(topo); App.aoSair(function () { ro.disconnect(); document.documentElement.style.removeProperty('--sessao-h'); }); }
+    })();
     function exPorId(id) { return treino.exercicios.filter(function (e) { return e.id === id; })[0]; }
     function atualizar() {
       var total = treino.exercicios.length, feitos = 0;

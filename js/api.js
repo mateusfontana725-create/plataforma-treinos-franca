@@ -63,10 +63,10 @@
   window.MODALIDADES = MODALIDADES; window.ORDEM_MODALIDADES = ORDEM_MODALIDADES; window.ALIAS_MODALIDADE = ALIAS_MODALIDADE;
   function semAcentoG(n) { return String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); }
   function nomeDaModalidade(id) { var M = MODALIDADES[id] || MODALIDADES.musculacao; return M.curto || M.nome; }
-  // Cada treino pertence a uma aba. Sem aba definida, vale o nome da modalidade (Musculação, Corrida...).
+  // Fila de um treino: mesma aba + mesma modalidade. Treino sem aba fica na aba principal ("Meu treino").
   window.grupoDoTreino = function (t) {
-    var rotulo = String((t && t.aba) || '').trim() || nomeDaModalidade(t && t.modalidade);
-    return { chave: semAcentoG(rotulo), rotulo: rotulo };
+    var aba = String((t && t.aba) || '').trim(), mod = MODALIDADES[t && t.modalidade] ? t.modalidade : 'musculacao';
+    return { chave: semAcentoG(aba) + '|' + mod, aba: aba, mod: mod, rotulo: nomeDaModalidade(mod) + (aba ? ' · ' + aba : '') };
   };
   window.nomeDaModalidade = nomeDaModalidade;
   var CAMPOS_AV = ['data', 'peso', 'altura', 'gordura', 'cintura', 'quadril', 'peito', 'braco', 'coxa', 'observacoes'];

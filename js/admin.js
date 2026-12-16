@@ -347,7 +347,7 @@
   // abas do aluno + as já usadas em outros alunos + os tipos de treino (sem repetir, ignorando maiúsculas e acentos)
   function abasGlobais(locais) {
     return API.listarAbas().catch(function () { return []; }).then(function (outras) {
-      var padrao = ['Musculação', 'Corrida', 'Natação', 'Funcional', 'Ciclismo'], vistos = {}, lista = [];
+      var padrao = [], vistos = {}, lista = [];
       (locais || []).concat(outras, padrao).forEach(function (n) {
         var k = semAcentoAba(n);
         if (n && !vistos[k]) { vistos[k] = true; lista.push(n); }
@@ -449,7 +449,7 @@
           var fila = filaDe(treinos, t), posFila = fila.indexOf(t) + 1;
           return (posFila === 1 ? '<h3 class="titulo-fila">' + esc(window.grupoDoTreino(t).rotulo) +
               ' <span class="sub peq">' + fila.length + (fila.length === 1 ? ' treino' : ' treinos') + ' · o aluno segue esta ordem' +
-              U.info('Cada aba (por padrão, o tipo do treino) tem a sua fila. Quando o aluno termina um, o próximo daquela aba passa a ser o destaque dele. Use “Mover para cima/baixo” para mudar a ordem dentro da aba.') + '</span></h3>' : '') +
+              U.info('Cada tipo de treino, dentro de uma aba, tem a sua fila. Quando o aluno termina um, o próximo daquela fila passa a ser o destaque dele. Use “Mover para cima/baixo” para mudar a ordem dentro da fila.') + '</span></h3>' : '') +
           '<div class="card ' + (t.ativo ? '' : 'inativo') + '" style="' + (t.ativo ? '' : 'opacity:.6') + '">' +
             '<div class="card-titulo"><div class="letra" aria-hidden="true" title="Posição na fila">' + posFila + 'º</div>' +
               '<div class="cresce"><h3>' + esc(t.nome) + (t.ativo ? '' : ' <span class="badge">Oculto do aluno</span>') +
@@ -496,7 +496,7 @@
           }
           if (ac === 'aba') {
             return pedirAba('Aba do treino "' + t.nome + '"', t.aba || '', abasNomes,
-              'Deixe vazio para o treino ficar na aba do seu tipo (Musculação, Corrida...). Use outra aba para separar fases (ex.: periodização) ou ambientes (ex.: Treino em casa).')
+              'Deixe vazio para o treino ficar na aba principal (Meu treino). Use outra aba para separar fases (ex.: periodização) ou ambientes (ex.: Treino em casa).')
               .then(function (nome) { if (nome !== null) return API.definirAba(t.id, nome).then(recarregar); }).catch(U.erro);
           }
           if (ac === 'enviar') return copiarParaAluno([t], aluno).then(function () { /* nada */ }).catch(U.erro);
@@ -522,10 +522,10 @@
       $$('[data-renaba]', el).forEach(function (b) {
         b.onclick = function () {
           var de = b.dataset.renaba;
-          pedirAba('Aba "' + de + '"', de, abasNomes, 'Vale para todos os treinos desta aba. Excluir a aba não apaga treinos: eles voltam para a aba do seu tipo (Musculação, Corrida...).', { excluir: true })
+          pedirAba('Aba "' + de + '"', de, abasNomes, 'Vale para todos os treinos desta aba. Excluir a aba não apaga treinos: eles voltam para a aba principal (Meu treino).', { excluir: true })
             .then(function (r) {
               if (r && r.excluir) {
-                return U.confirmar('Excluir aba', 'Excluir a aba <b>' + esc(de) + '</b>? Os treinos dela voltam para a aba do seu tipo (Musculação, Corrida...).', 'Excluir', true).then(function (ok) {
+                return U.confirmar('Excluir aba', 'Excluir a aba <b>' + esc(de) + '</b>? Os treinos dela voltam para a aba principal (Meu treino).', 'Excluir', true).then(function (ok) {
                   if (!ok) return;
                   return API.renomearAba(aluno.id, de, '').then(function () { U.toast('Aba excluída.', 'ok'); return recarregar(); });
                 });
@@ -948,8 +948,8 @@
           (modelo ? '<div class="inteiro"><label>Categoria</label><input id="tCat" list="catLista" maxlength="60" value="' + esc(treino.categoria) + '" placeholder="Iniciante, Divisão ABC, Emagrecimento...">' +
               '<datalist id="catLista">' + (cfg.categorias || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>'
             : '<div class="inteiro"><label class="check"><input type="checkbox" id="tAtivo" ' + (treino.ativo !== false ? 'checked' : '') + '> Visível para o aluno</label></div>' +
-              '<div class="inteiro"><label>Aba do treino' + U.info('O treino já entra na aba do seu tipo (Musculação, Corrida...). Para colocar em outra, toque numa aba que já existe ou digite um nome para criar uma nova (ex.: Treino em casa). Nomes iguais não se repetem.') + '</label>' +
-              '<div id="abaChipsBox"></div><input id="tAba" maxlength="40" value="' + esc(treino.aba) + '" placeholder="Deixe vazio para usar o tipo do treino"></div>') +
+              '<div class="inteiro"><label>Aba do treino (opcional)' + U.info('Sem aba, o treino fica na aba principal do aluno (Meu treino), organizado por tipo. Para separar em outra aba, toque numa que já existe ou digite um nome novo (ex.: Treino em casa). Nomes iguais não se repetem.') + '</label>' +
+              '<div id="abaChipsBox"></div><input id="tAba" maxlength="40" value="' + esc(treino.aba) + '" placeholder="Deixe vazio para a aba principal"></div>') +
           (modelo ? '<div class="inteiro"><label class="check"><input type="checkbox" id="tPublico" ' + (treino.publico ? 'checked' : '') + '> Mostrar na biblioteca dos alunos</label>' +
             '<p class="sub peq" style="margin:4px 0 0">Os alunos poderão escolher e fazer este treino quando quiserem. ' +
             'Treino seu: só os seus alunos veem. Treino da academia (administrador): todos veem.</p></div>' : '') +
@@ -1152,7 +1152,7 @@
           exercicios: lerExercicios().filter(function (x) { return x.exercicio; }), modalidade: modId
         };
         if (modelo) { dados.categoria = $('#tCat', el).value.trim(); dados.publico = $('#tPublico', el).checked; }
-        else { dados.ativo = $('#tAtivo', el).checked; dados.aba = achaAba($('#tAba', el).value.trim() || window.nomeDaModalidade(modId), abasLista); }
+        else { dados.ativo = $('#tAtivo', el).checked; dados.aba = achaAba($('#tAba', el).value.trim(), abasLista); }
         if (!dados.nome) { U.toast('Dê um nome ao treino.', 'erro'); $('#tNome', el).focus(); return; }
         if (!dados.exercicios.length) { U.toast('Adicione pelo menos um exercício.', 'erro'); return; }
         if ((cfg.nomesUsados || []).indexOf(dados.nome.toLowerCase()) >= 0) {
