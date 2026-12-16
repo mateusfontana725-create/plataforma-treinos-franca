@@ -56,7 +56,7 @@
   }
   function linkVideo(e) {
     var u = U.urlSegura(e.video_url);
-    return u ? '<a class="btn btn-peq" href="' + esc(u) + '" target="_blank" rel="noopener">' + ic('video', 'p') + 'Vídeo</a>' : '';
+    return u ? '<button type="button" class="btn btn-peq btn-primario" data-video="' + esc(u) + '" data-titulo="' + esc(e.exercicio || 'Vídeo') + '">' + ic('video', 'p') + 'Ver vídeo</button>' : '';
   }
   function sessaoAberta(sessoes) {
     return sessoes.filter(function (s) { return s.status === 'em_andamento' && U.duracaoMin(s.iniciado_em) < 240; })[0] || null;

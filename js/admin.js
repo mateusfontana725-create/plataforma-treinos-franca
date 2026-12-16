@@ -898,6 +898,7 @@
             '<div class="ac-wrap"><input data-c="exercicio" autocomplete="off" placeholder="' + esc(M.ph) + '" value="' + esc(e.exercicio) + '" maxlength="200"><div class="ac-lista" hidden></div></div>' +
             '<div class="acoes-ex"><button type="button" class="btn btn-peq btn-fantasma" data-m="-1" title="Subir">' + ic('cima', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-fantasma" data-m="1" title="Descer">' + ic('baixo', 'p') + '</button>' +
+            '<button type="button" class="btn btn-peq ' + (e.video_url ? 'btn-primario' : 'btn-fantasma') + '" data-vid title="' + (e.video_url ? 'Vídeo definido' : 'Adicionar vídeo') + '">' + ic('video', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-fantasma" data-dup title="Duplicar">' + ic('copiar', 'p') + '</button>' +
             '<button type="button" class="btn btn-peq btn-perigo" data-del title="Remover">' + ic('lixo', 'p') + '</button></div></div>' +
           '<div class="campos">' + M.campos.map(function (c) {
@@ -1026,6 +1027,21 @@
         inp.dispatchEvent(new Event('change', { bubbles: true }));   // preenche vídeo e observação
       });
 
+      exs.addEventListener('click', function (e) {
+        var bv = e.target.closest('[data-vid]'); if (!bv) return;
+        var box = bv.closest('[data-ex]'), campo = $('[data-c=video_url]', box);
+        U.escolherVideo($('[data-c=exercicio]', box).value.trim(), campo.value.trim()).then(function (url) {
+          if (url === null) return;
+          campo.value = url; alterado = true;
+          bv.classList.toggle('btn-primario', !!url); bv.classList.toggle('btn-fantasma', !url);
+        });
+      });
+      exs.addEventListener('input', function (e) {
+        if (e.target.dataset.c !== 'video_url') return;
+        var bv = $('[data-vid]', e.target.closest('[data-ex]'));
+        if (bv) { bv.classList.toggle('btn-primario', !!e.target.value.trim()); bv.classList.toggle('btn-fantasma', !e.target.value.trim()); }
+      });
+
       exs.addEventListener('change', function (e) {
         if (e.target.dataset.c !== 'exercicio') return;
         var b = bibPorNome[e.target.value.trim().toLowerCase()];
@@ -1145,8 +1161,39 @@
         var inps = $$('[data-c=exercicio]', el);
         inps[inps.length - 1].focus();
       };
+      var jaOfereceuVideo = false;
+      // antes de salvar: oferece buscar vídeo (com confirmação) para os exercícios que ficaram sem
+      function oferecerVideos() {
+        if (jaOfereceuVideo) return Promise.resolve();
+        var sem = [];
+        $$('[data-ex]', el).forEach(function (box, i) {
+          var nome = $('[data-c=exercicio]', box).value.trim();
+          if (nome && !$('[data-c=video_url]', box).value.trim()) sem.push({ indice: i, nome: nome });
+        });
+        if (!sem.length) return Promise.resolve();
+        jaOfereceuVideo = true;
+        return U.modal({
+          titulo: 'Exercícios sem vídeo',
+          html: '<p style="margin:0">' + sem.length + (sem.length === 1 ? ' exercício está sem vídeo.' : ' exercícios estão sem vídeo.') + ' Quer que eu procure no YouTube?' +
+            U.info('Eu mostro um vídeo sugerido para cada exercício e você diz se confere. Só entra no treino o que você aprovar. O aluno assiste dentro do app.') + '</p>',
+          botoes: [{ texto: 'Salvar sem vídeo', valor: 'nao' }, { texto: 'Buscar vídeos', classe: 'btn-primario', valor: 'sim' }]
+        }).then(function (r) {
+          if (r !== 'sim') return r === null ? Promise.reject(new Error('cancelado')) : null;
+          return U.sugerirVideos(sem).then(function (mapa) {
+            var boxes = $$('[data-ex]', el);
+            Object.keys(mapa).forEach(function (i) {
+              var box = boxes[+i]; if (!box) return;
+              $('[data-c=video_url]', box).value = mapa[i];
+              var bv = $('[data-vid]', box); if (bv) { bv.classList.add('btn-primario'); bv.classList.remove('btn-fantasma'); }
+            });
+          });
+        });
+      }
       $('#btnSalvar', el).onclick = function () {
-        var btn = this;
+        oferecerVideos().then(salvarAgora, function () { /* cancelou */ });
+      };
+      function salvarAgora() {
+        var btn = $('#btnSalvar', el);
         var dados = {
           nome: $('#tNome', el).value.trim(), descricao: $('#tDesc', el).value.trim(),
           exercicios: lerExercicios().filter(function (x) { return x.exercicio; }), modalidade: modId
@@ -1161,7 +1208,7 @@
         btn.disabled = true;
         alterado = false;
         cfg.salvar(dados).catch(function (e) { btn.disabled = false; alterado = true; U.erro(e); });
-      };
+      }
 
       function avisoSaida(e) { if (alterado) { e.preventDefault(); e.returnValue = ''; } }
       window.addEventListener('beforeunload', avisoSaida);
@@ -1513,7 +1560,7 @@
           if (b.id && !ehAdmin() && b.dono_id !== API.perfil().id) {
             return U.modal({ titulo: b.nome, html: '<p class="sub">' + esc(b.grupo) + '</p>' +
               (b.instrucoes ? '<p>' + esc(b.instrucoes) + '</p>' : '') +
-              (U.urlSegura(b.video_url) ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(b.video_url) + '">' + ic('video', 'p') + 'Ver vídeo</a>' : '') +
+              (U.urlSegura(b.video_url) ? '<button type="button" class="btn" data-video="' + esc(b.video_url) + '" data-titulo="' + esc(b.nome) + '">' + ic('video', 'p') + 'Ver vídeo</button>' : '') +
               '<p class="sub peq mt">Exercício da academia: você pode usar nos treinos, mas só o administrador altera.</p>' });
           }
           var gruposLista = Object.keys(grupos).concat(['Peito', 'Costas', 'Pernas', 'Glúteos', 'Ombros', 'Bíceps', 'Tríceps', 'Abdômen', 'Cardio', 'Alongamento'])
@@ -1523,8 +1570,16 @@
             html: '<form><label>Nome *</label><input name="nome" maxlength="200" value="' + esc(b.nome) + '">' +
               '<label>Grupo muscular</label><input name="grupo" list="gruposLista" maxlength="60" value="' + esc(b.grupo) + '">' +
               '<datalist id="gruposLista">' + gruposLista.map(function (g) { return '<option value="' + esc(g) + '">'; }).join('') + '</datalist>' +
-              '<label>Vídeo (link do YouTube, Instagram, Drive...)</label><input name="video_url" type="url" maxlength="500" value="' + esc(b.video_url) + '">' +
+              '<label>Vídeo (link do YouTube, Instagram, Drive...)</label><div class="linha nowrap"><input name="video_url" type="url" maxlength="500" value="' + esc(b.video_url) + '">' +
+              '<button type="button" class="btn" id="bibVid" title="Ver ou buscar vídeo">' + ic('video', 'p') + '</button></div>' +
               '<label>Dicas de execução</label><textarea name="instrucoes" maxlength="1000">' + esc(b.instrucoes) + '</textarea></form>',
+            aoAbrir: function (m) {
+              var bv = m.querySelector('#bibVid'); if (!bv) return;
+              bv.onclick = function () {
+                var campo = m.querySelector('[name=video_url]'), nome = m.querySelector('[name=nome]').value.trim();
+                U.escolherVideo(nome || 'exercício', campo.value.trim()).then(function (u) { if (u !== null) campo.value = u; });
+              };
+            },
             botoes: [
               b.id ? { texto: ic('lixo', 'p') + 'Excluir', classe: 'btn-perigo', acao: function () {
                 return U.confirmar('Excluir exercício', 'Excluir <b>' + esc(b.nome) + '</b> da biblioteca? Os treinos já montados não mudam.', 'Excluir', true).then(function (ok) {
@@ -1778,6 +1833,8 @@
         '<div class="card"><h3>Cadastro pelo link' + U.info('Quando ligado, a tela de login mostra “Ainda não tenho cadastro”. Quem pedir acesso só entra depois que você aceitar em Solicitações.') + '</h3>' +
           '<label class="linha nowrap" style="cursor:pointer"><input type="checkbox" id="cfgCadastro"' + (pub.permitir_cadastro === 'nao' ? '' : ' checked') + ' style="width:auto"> Permitir que novas pessoas solicitem acesso</label>' +
           '<div class="mt"><a class="btn" href="#/solicitacoes">' + ic('usuario', 'p') + 'Ver solicitações</a></div></div>' +
+        '<div class="card"><h3>Busca de vídeos (YouTube)' + U.info('Opcional. Sem chave, o app tenta buscar vídeos por serviços públicos e, se não der, abre a busca do YouTube para você colar o link. Com uma chave da API do YouTube Data v3 a busca é mais estável. Crie a chave no Google Cloud e RESTRINJA ao endereço do seu site: ela fica visível para quem usa o app.') + '</h3>' +
+          '<form id="formYt" class="linha nowrap"><input name="youtube_api_key" maxlength="80" value="' + esc(pub.youtube_api_key || '') + '" placeholder="Chave da API (opcional)" autocomplete="off"><button class="btn btn-primario" type="submit">Salvar</button></form></div>' +
         '<div class="card"><h3>Meu perfil</h3><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
         '<div class="card"><h3>Link da plataforma' + U.info('É o mesmo link para você e para os alunos. Cada um vê só o que pode.') + '</h3>' +
           (U.ehLinkPreview(U.linkApp()) ? '<div class="msg msg-aviso">Este é um link de <b>teste</b> da Vercel (pede login na Vercel). Preencha o <b>link oficial</b> acima.</div>' : '') +
@@ -1806,6 +1863,11 @@
         API.salvarConfigPublica({ permitir_cadastro: e.target.checked ? 'sim' : 'nao' })
           .then(function () { return App.recarregarConfig(); })
           .then(function () { U.toast(e.target.checked ? 'Cadastro pelo link ligado.' : 'Cadastro pelo link desligado.', 'ok'); }).catch(U.erro);
+      };
+      $('#formYt', el).onsubmit = function (e) {
+        e.preventDefault();
+        API.salvarConfigPublica({ youtube_api_key: U.valoresForm(e.target).youtube_api_key.trim() })
+          .then(function () { return App.recarregarConfig(); }).then(function () { U.toast('Salvo.', 'ok'); }).catch(U.erro);
       };
       function salvarCor(hex) {
         window.Tema.definirCor(hex);

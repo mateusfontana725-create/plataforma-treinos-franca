@@ -730,7 +730,7 @@
   window.Tema = Tema;
 
   // Configurações editáveis pelo app (tabela config_publica) sobrepõem as de js/config.js.
-  var MAPA_CONFIG = { permitir_cadastro: 'PERMITIR_CADASTRO', nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR', link_app: 'LINK_APP' };
+  var MAPA_CONFIG = { permitir_cadastro: 'PERMITIR_CADASTRO', nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR', link_app: 'LINK_APP', youtube_api_key: 'YOUTUBE_API_KEY' };
   var PADRAO_CONFIG = {};
   Object.keys(MAPA_CONFIG).forEach(function (k) { PADRAO_CONFIG[k] = CFG[MAPA_CONFIG[k]] || ''; });
   function aplicarConfig(o) {
@@ -760,13 +760,184 @@
     });
   }
 
+
+  /* ---------- Vídeos: player dentro do app + busca no YouTube com confirmação ---------- */
+  var ID_YT = /^[\w-]{11}$/;
+  function segundosDe(t) {
+    var m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(String(t || ''));
+    return m && (m[1] || m[2] || m[3]) ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+  }
+  // devolve { tipo: 'iframe' | 'video', src } ou null (link que não dá para incorporar)
+  function embedDe(url) {
+    url = urlSegura(url); if (!url) return null;
+    var u; try { u = new URL(url); } catch (e) { return null; }
+    var h = u.hostname.replace(/^(www|m|music)\./, ''), id = '', p = u.pathname.split('/').filter(Boolean);
+    if (h === 'youtu.be') id = p[0];
+    else if (h === 'youtube.com' || h === 'youtube-nocookie.com') {
+      if (u.searchParams.get('v')) id = u.searchParams.get('v');
+      else if (/^(shorts|embed|live|v)$/.test(p[0])) id = p[1];
+    }
+    if (id && ID_YT.test(id)) {
+      var ini = segundosDe(u.searchParams.get('t') || u.searchParams.get('start'));
+      return { tipo: 'iframe', src: 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0&playsinline=1&modestbranding=1' + (ini ? '&start=' + ini : ''), yt: id };
+    }
+    if (h === 'vimeo.com' && /^\d+$/.test(p[p.length - 1] || '')) return { tipo: 'iframe', src: 'https://player.vimeo.com/video/' + p[p.length - 1] };
+    if (h === 'drive.google.com' && p[0] === 'file' && p[1] === 'd' && p[2]) return { tipo: 'iframe', src: 'https://drive.google.com/file/d/' + encodeURIComponent(p[2]) + '/preview' };
+    if (h === 'instagram.com' && /^(p|reel|tv)$/.test(p[0]) && p[1]) return { tipo: 'iframe', src: 'https://www.instagram.com/' + p[0] + '/' + encodeURIComponent(p[1]) + '/embed', vertical: true };
+    if (/\.(mp4|webm|mov|m4v|ogg)$/i.test(u.pathname)) return { tipo: 'video', src: url };
+    return null;
+  }
+  function playerHtml(url) {
+    var e = embedDe(url), u = urlSegura(url);
+    if (!u) return '<div class="msg msg-aviso" style="margin:0">Cole o link do vídeo para ver aqui.</div>';
+    if (!e) return '<div class="msg msg-aviso" style="margin:0">Este link não pode ser mostrado dentro do app.</div>' +
+      '<a class="btn mt" href="' + esc(u) + '" target="_blank" rel="noopener">' + ic('video', 'p') + 'Abrir o vídeo</a>';
+    if (e.tipo === 'video') return '<div class="player"><video src="' + esc(e.src) + '" controls playsinline preload="metadata"></video></div>';
+    return '<div class="player' + (e.vertical ? ' vertical' : '') + '"><iframe src="' + esc(e.src) + '" title="Vídeo do exercício" loading="lazy" allowfullscreen ' +
+      'allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>';
+  }
+  // Aluno: vê o vídeo sem sair do app
+  function verVideo(url, titulo) {
+    return modal({ titulo: titulo || 'Vídeo', html: playerHtml(url), largo: true, botoes: [{ texto: 'Fechar', valor: null }] });
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-video]');
+    if (!b) return;
+    ev.preventDefault();
+    verVideo(b.getAttribute('data-video'), b.getAttribute('data-titulo'));
+  });
+
+  // Busca de vídeos no YouTube. Com chave da API (Configurações) usa a API oficial; sem chave tenta serviços públicos de busca.
+  function buscaFetch(url) {
+    var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 7000);
+    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) { clearTimeout(t); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .catch(function (e) { clearTimeout(t); throw e; });
+  }
+  function consultaDe(nome) { return String(nome || '').trim() + ' exercício como fazer execução correta'; }
+  function urlBuscaYouTube(nome) { return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(consultaDe(nome)); }
+  function buscarVideos(nome) {
+    var q = encodeURIComponent(consultaDe(nome)), chave = (window.CONFIG && window.CONFIG.YOUTUBE_API_KEY) || '';
+    var tentativas = [];
+    if (chave) tentativas.push(function () {
+      return buscaFetch('https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=6&relevanceLanguage=pt&q=' + q + '&key=' + encodeURIComponent(chave))
+        .then(function (j) { return (j.items || []).map(function (i) { return { id: i.id.videoId, titulo: i.snippet.title, canal: i.snippet.channelTitle, thumb: (i.snippet.thumbnails.medium || i.snippet.thumbnails.default || {}).url }; }); });
+    });
+    ['https://pipedapi.kavin.rocks', 'https://api.piped.private.coffee', 'https://pipedapi.adminforge.de'].forEach(function (base) {
+      tentativas.push(function () {
+        return buscaFetch(base + '/search?q=' + q + '&filter=videos').then(function (j) {
+          return (j.items || []).filter(function (i) { return i.url && /watch\?v=/.test(i.url); }).slice(0, 6).map(function (i) {
+            return { id: i.url.split('v=')[1].split('&')[0], titulo: i.title, canal: i.uploaderName || '', thumb: i.thumbnail };
+          });
+        });
+      });
+    });
+    ['https://yewtu.be', 'https://inv.nadeko.net'].forEach(function (base) {
+      tentativas.push(function () {
+        return buscaFetch(base + '/api/v1/search?q=' + q + '&type=video').then(function (j) {
+          return (Array.isArray(j) ? j : []).slice(0, 6).map(function (i) {
+            return { id: i.videoId, titulo: i.title, canal: i.author || '', thumb: i.videoThumbnails && i.videoThumbnails[4] ? i.videoThumbnails[4].url : '' };
+          });
+        });
+      });
+    });
+    var i = 0;
+    function proxima() {
+      if (i >= tentativas.length) return Promise.reject(new Error('Não consegui buscar agora.'));
+      return tentativas[i++]().then(function (l) { l = l.filter(function (x) { return x.id && ID_YT.test(x.id); }); if (!l.length) throw new Error('vazio'); return l; })
+        .catch(proxima);
+    }
+    return proxima();
+  }
+  function urlDoVideo(v) { return 'https://www.youtube.com/watch?v=' + v.id; }
+
+  // Professor/ADM: define o vídeo de UM exercício (link, ou busca com pré-visualização). Resolve com a URL, '' (remover) ou null (cancelou).
+  function escolherVideo(nome, atual) {
+    var ctx = {};
+    return modal({
+      titulo: 'Vídeo: ' + (nome || 'exercício'), largo: true,
+      html: '<label>Link do vídeo (YouTube, Vimeo, Drive, Instagram ou arquivo .mp4)</label>' +
+        '<input id="vdUrl" type="url" inputmode="url" maxlength="500" value="' + esc(atual || '') + '" placeholder="https://youtube.com/..." autocomplete="off">' +
+        '<div id="vdPrev" class="mt">' + (atual ? playerHtml(atual) : '') + '</div>' +
+        '<div class="linha entre mt"><b>Não tem o link?</b>' + info('A busca mostra sugestões do YouTube. Veja o vídeo aqui mesmo e só use se ele mostrar o exercício certo: nada é salvo sem você confirmar.') + '</div>' +
+        '<div class="btns mt"><button type="button" class="btn" id="vdBuscar">' + ic('busca', 'p') + 'Buscar sugestões</button>' +
+        '<a class="btn btn-fantasma" id="vdYt" target="_blank" rel="noopener" href="' + esc(urlBuscaYouTube(nome)) + '">' + ic('video', 'p') + 'Abrir busca no YouTube</a></div>' +
+        '<div id="vdLista" class="vd-lista"></div>',
+      aoAbrir: function (m) {
+        var inp = m.querySelector('#vdUrl'), prev = m.querySelector('#vdPrev'), lista = m.querySelector('#vdLista');
+        ctx.inp = inp;
+        function mostrar() { prev.innerHTML = playerHtml(inp.value); }
+        inp.addEventListener('change', mostrar);
+        inp.addEventListener('paste', function () { setTimeout(mostrar, 0); });
+        m.querySelector('#vdBuscar').onclick = function () {
+          lista.innerHTML = '<div class="spinner"></div>';
+          buscarVideos(nome).then(function (l) {
+            lista.innerHTML = l.map(function (v) {
+              return '<div class="vd-item">' + (v.thumb ? '<img src="' + esc(v.thumb) + '" alt="" loading="lazy">' : '') +
+                '<div class="cresce"><div class="titulo" style="font-size:.9rem">' + esc(v.titulo) + '</div><div class="sub peq">' + esc(v.canal) + '</div></div>' +
+                '<button type="button" class="btn btn-peq" data-vd="' + v.id + '">Ver</button></div>';
+            }).join('');
+          }).catch(function () {
+            lista.innerHTML = '<div class="msg msg-aviso">Não consegui buscar agora. Use “Abrir busca no YouTube”, escolha o vídeo e cole o link acima.</div>';
+          });
+        };
+        lista.addEventListener('click', function (ev) {
+          var b = ev.target.closest('[data-vd]'); if (!b) return;
+          inp.value = 'https://www.youtube.com/watch?v=' + b.dataset.vd; mostrar();
+          prev.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      },
+      botoes: [{ texto: 'Cancelar', valor: null },
+        atual ? { texto: 'Remover vídeo', classe: 'btn-perigo', acao: function () { return ''; } } : null,
+        { texto: 'Usar este vídeo', classe: 'btn-primario', acao: function () {
+          var v = (ctx.inp.value || '').trim();
+          if (!v) throw new Error('Cole o link ou escolha uma sugestão.');
+          if (!urlSegura(v)) throw new Error('O link precisa começar com http:// ou https://');
+          return v;
+        } }].filter(Boolean)
+    });
+  }
+
+  // Ao salvar: para os exercícios sem vídeo, sugere um vídeo do YouTube e PERGUNTA se confere. Resolve { indice: url }.
+  function sugerirVideos(itens) {
+    var resultado = {}, k = 0;
+    function proximo() {
+      if (k >= itens.length) return Promise.resolve(resultado);
+      var it = itens[k], sugestoes = null, pos = 0, corpo = null, falhou = false;
+      function pintar() {
+        if (!corpo) return;
+        if (falhou) { corpo.innerHTML = '<div class="msg msg-aviso">Não consegui buscar vídeos agora. Você pode salvar sem vídeo e colocar o link depois.</div>'; return; }
+        if (!sugestoes) { corpo.innerHTML = '<div class="spinner"></div>'; return; }
+        var v = sugestoes[pos];
+        corpo.innerHTML = '<p style="margin:0 0 8px"><b>Esse vídeo mostra o exercício “' + esc(it.nome) + '”?</b></p>' + playerHtml(urlDoVideo(v)) +
+          '<div class="sub peq mt">' + esc(v.titulo) + ' · ' + esc(v.canal) + ' (sugestão ' + (pos + 1) + ' de ' + sugestoes.length + ')</div>';
+      }
+      return modal({
+        titulo: 'Vídeo ' + (k + 1) + ' de ' + itens.length, largo: true,
+        html: '<div id="sgCorpo"><div class="spinner"></div></div>',
+        aoAbrir: function (m) {
+          corpo = m.querySelector('#sgCorpo');
+          buscarVideos(it.nome).then(function (l) { sugestoes = l; pintar(); }).catch(function () { falhou = true; pintar(); });
+        },
+        botoes: [{ texto: 'Pular este', valor: 'pular' },
+          { texto: 'Outra sugestão', acao: function () { if (sugestoes && sugestoes.length > 1) { pos = (pos + 1) % sugestoes.length; pintar(); } return false; } },
+          { texto: 'Sim, usar este', classe: 'btn-primario', acao: function () { if (!sugestoes) return false; return urlDoVideo(sugestoes[pos]); } }]
+      }).then(function (r) {
+        if (r === null) { k = itens.length; return resultado; }              // fechou: para por aqui
+        if (r && r !== 'pular' && r !== true) resultado[it.indice] = r;
+        k++; return proximo();
+      });
+    }
+    return proximo();
+  }
+
   window.UI = {
     ic: ic, esc: esc, urlSegura: urlSegura, $: $, $$: $$, avatar: avatar, iniciais: iniciais,
     dataBR: dataBR, horaBR: horaBR, dataHoraBR: dataHoraBR, chaveDia: chaveDia, relativo: relativo,
     inicioDoDia: inicioDoDia, inicioDaSemana: inicioDaSemana, diasEntre: diasEntre,
     duracaoMin: duracaoMin, duracaoTxt: duracaoTxt, letraTreino: letraTreino, whatsLink: whatsLink, urlBase: urlBase, linkApp: linkApp, ehLinkPreview: ehLinkPreview,
     toast: toast, erro: erro, modal: modal, menu: menu, info: info, confirmar: confirmar, valoresForm: valoresForm, carregando: carregando, vazio: vazio,
-    montarChat: montarChat, bip: bip, recontar: recontar
+    montarChat: montarChat, bip: bip, recontar: recontar,
+    embedDe: embedDe, playerHtml: playerHtml, verVideo: verVideo, buscarVideos: buscarVideos, escolherVideo: escolherVideo, sugerirVideos: sugerirVideos
   };
   window.App = { ehEquipe: ehEquipe, iniciar: iniciar, recarregarConfig: recarregarConfig, rota: rota, ir: ir, aoSair: aoSair, aoEvento: aoEvento, navegar: navegar };
 })();
