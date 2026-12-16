@@ -13,6 +13,14 @@
    * ================================================================ */
   var ICONES = {
     dinheiro: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.5-.8-1.5-1.2-2.8-1.2-1.7 0-2.8.8-2.8 2s1 1.6 2.8 2 2.8.8 2.8 2-1.100 2-2.800 2c-1.300 0-2.300-.4-2.800-1.200M12 6.500V8m0 8v1.500"/>',
+    calendario: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+    alvo: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+    raio: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+    amanhecer: '<path d="M12 2v8"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/><path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="m8 6 4-4 4 4"/><path d="M16 18a4 4 0 0 0-8 0"/>',
+    lua: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+    coracao: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    ampulheta: '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
     casa: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
     alunos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.8 4.5 4.5"/>',
     haltere: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
@@ -792,10 +800,10 @@
         el.style.setProperty('--acento-t', css(claro ? (lum(c) > .45 ? escuroC : c) : claroC));
         el.style.setProperty('--acento-glow', css(claro ? mix(c, [255, 255, 255], .82) : mix(c, [13, 15, 19], .84)));
       } else if (claro) {
-        el.style.setProperty('--acento-t', '#c2540a');
+        el.style.setProperty('--acento-t', '#047857');
       }
       var meta = document.querySelector('meta[name=theme-color]');
-      if (meta) meta.setAttribute('content', claro ? '#ffffff' : '#0d0f13');
+      if (meta) meta.setAttribute('content', claro ? '#ffffff' : '#0a0b0d');
     }
     function definir(t) {
       try { localStorage.setItem('tf_tema', t); } catch (e) { /* ignora */ }
@@ -806,7 +814,9 @@
       try { localStorage.setItem('tf_fonte', String(f)); } catch (e) { /* ignora */ }
       document.documentElement.style.setProperty('--fonte', f);
     }
-    function definirCor(hex) { corAtual = rgb(hex) ? hex : ''; pintar(); }
+    // cores antigas (laranja, amarelo) voltam para o verde padrão da identidade
+    var ANTIGAS = ['#ff7a1a', '#facc15', '#eab308'];
+    function definirCor(hex) { hex = String(hex || '').trim().toLowerCase(); corAtual = rgb(hex) && ANTIGAS.indexOf(hex) < 0 ? hex : ''; pintar(); }
     if (window.matchMedia) {
       var mq = matchMedia('(prefers-color-scheme: light)');
       (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(function () { if (pref() === 'auto') pintar(); });

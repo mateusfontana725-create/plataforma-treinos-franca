@@ -91,7 +91,7 @@
       if (!grupos.length) {
         el.innerHTML = '<div class="card">' + U.vazio('grafico', opcoes.professor
           ? 'Ainda não há cargas registradas. Elas aparecem sozinhas quando o aluno anota "Carga que usei" e conclui um treino.'
-          : 'Suas cargas aparecem aqui sozinhas: anote a "Carga que usei" durante o treino e conclua. Recordes ganham um troféu 🏆.') + '</div>';
+          : 'Suas cargas aparecem aqui sozinhas: anote a "Carga que usei" durante o treino e conclua. Recordes ganham um troféu.') + '</div>';
         return;
       }
       el.innerHTML = '<div class="grade grade-4 mb">' +
@@ -289,10 +289,10 @@
         return '<div class="tb" title="' + esc(U.dataBR(x.d)) + ': ' + x.n + '"><span class="peq muted">' + (x.n || '') + '</span><div class="tb-col" style="height:' + Math.max(4, Math.round(x.n / maxN * 70)) + 'px;' + (x.n === maxN && x.n ? 'background:var(--acento)' : '') + '"></div>' +
         '<span class="tb-dia">' + 'DSTQQSS'[x.d.getDay()] + '</span></div>';
       }).join('') + '</div>' +
-      (melhor.n ? '<p class="sub peq" style="margin:8px 0 0">📅 Dia mais forte: <b>' + DIAS_SEMANA[melhor.d.getDay()] + '</b> com ' + melhor.n + ' treino' + (melhor.n > 1 ? 's' : '') + '.</p>' : '') +
-      '<div style="margin-top:12px"><div class="linha entre peq"><span>🎯 Meta da semana (3 por pessoa)</span><b>' + feitos + ' / ' + meta + '</b></div>' +
+      (melhor.n ? '<p class="sub peq icone-txt" style="margin:8px 0 0">' + ic('calendario', 'p') + 'Dia mais forte: <b>' + DIAS_SEMANA[melhor.d.getDay()] + '</b> com ' + melhor.n + ' treino' + (melhor.n > 1 ? 's' : '') + '.</p>' : '') +
+      '<div style="margin-top:12px"><div class="linha entre peq"><span class="icone-txt">' + ic('alvo', 'p') + 'Meta da semana (3 por pessoa)</span><b>' + feitos + ' / ' + meta + '</b></div>' +
         '<div class="barra-progresso" style="margin-top:6px"><div style="width:' + pct + '%"></div></div>' +
-        '<p class="sub peq" style="margin:6px 0 0">' + (pct >= 100 ? 'Meta batida! A turma está voando 🚀' : pct >= 60 ? 'Falta pouco para a meta da turma. Bora!' : 'Cada treino aproxima a turma da meta.') + '</p></div></div>';
+        '<p class="sub peq" style="margin:6px 0 0">' + (pct >= 100 ? 'Meta batida! A turma está voando.' : pct >= 60 ? 'Falta pouco para a meta da turma. Bora!' : 'Cada treino aproxima a turma da meta.') + '</p></div></div>';
   }
 
   function rankingHtml(pessoas, modo, euId) {
@@ -300,12 +300,12 @@
     var lista = pessoas.filter(function (p) { return !p.privado; }).slice().sort(function (a, b) {
       return (b.st[campo] - a.st[campo]) || (b.st.treinos - a.st.treinos) || (b.st.minutos - a.st.minutos) || a.nome.localeCompare(b.nome);
     });
-    var max = Math.max.apply(null, lista.map(function (p) { return p.st[campo]; }).concat([1])), medalha = ['🥇', '🥈', '🥉'], pos = 0, anterior = null;
+    var max = Math.max.apply(null, lista.map(function (p) { return p.st[campo]; }).concat([1])), pos = 0, anterior = null;
     var corpo = lista.map(function (p, i) {
       var v = p.st[campo];
       if (v !== anterior) { pos = i + 1; anterior = v; }
       return '<button type="button" class="rank-linha ' + (p.id === euId ? 'eu' : '') + '" data-pessoa="' + p.id + '">' +
-        '<span class="rank-pos">' + (v > 0 && pos <= 3 ? medalha[pos - 1] : pos) + '</span>' + U.avatar(p.nome) +
+        '<span class="rank-pos">' + (v > 0 && pos <= 3 ? '<span class="pos-num pos-' + pos + '">' + pos + '</span>' : '<span class="sem-medalha">' + pos + '</span>') + '</span>' + U.avatar(p.nome) +
         '<span class="cresce"><span class="rank-nome trunc">' + esc(p.nome) + (p.id === euId ? ' <span class="sub">(você)</span>' : '') + '</span>' +
         '<span class="rank-barra"><span style="width:' + Math.round(v / max * 100) + '%"></span></span></span>' +
         '<b class="rank-val">' + (modo === 'min' ? minTxt(v) : v) + (modo === 'min' ? '' : ' <small>' + (v === 1 ? { treinos: 'treino', dias: 'dia' }[modo] : { treinos: 'treinos', dias: 'dias' }[modo]) + '</small>') + '</b></button>';
@@ -324,22 +324,22 @@
       return m;
     }
     var l;
-    if ((l = lider(function (p) { return p.st.dias * 1000 + p.st.treinos; }))) itens.push(['🔥', 'Mais constante', l.p.nome, Math.floor(l.v / 1000) + ' dia' + (Math.floor(l.v / 1000) > 1 ? 's' : '') + ' treinando na semana']);
-    if ((l = lider(function (p) { return p.st.treinos; }))) itens.push(['💪', 'Máquina de treinar', l.p.nome, l.v + ' treino' + (l.v > 1 ? 's' : '') + ' na semana']);
-    if ((l = lider(function (p) { return p.st.seqAtual; })) && l.v >= 2) itens.push(['⚡', 'Maior sequência', l.p.nome, l.v + ' dias seguidos']);
-    if ((l = lider(function (p) { return p.st.recordes; }))) itens.push(['🏆', 'Caçador de recordes', l.p.nome, l.v + ' recorde' + (l.v > 1 ? 's' : '') + ' na semana']);
+    if ((l = lider(function (p) { return p.st.dias * 1000 + p.st.treinos; }))) itens.push(['fogo', 'Mais constante', l.p.nome, Math.floor(l.v / 1000) + ' dia' + (Math.floor(l.v / 1000) > 1 ? 's' : '') + ' treinando na semana']);
+    if ((l = lider(function (p) { return p.st.treinos; }))) itens.push(['haltere', 'Máquina de treinar', l.p.nome, l.v + ' treino' + (l.v > 1 ? 's' : '') + ' na semana']);
+    if ((l = lider(function (p) { return p.st.seqAtual; })) && l.v >= 2) itens.push(['raio', 'Maior sequência', l.p.nome, l.v + ' dias seguidos']);
+    if ((l = lider(function (p) { return p.st.recordes; }))) itens.push(['trofeu', 'Caçador de recordes', l.p.nome, l.v + ' recorde' + (l.v > 1 ? 's' : '') + ' na semana']);
     var daSemana = feed.filter(function (a) { return new Date(a.criado_em) >= semana && visiveis.some(function (p) { return p.id === a.aluno_id; }); });
     var longo = daSemana.slice().sort(function (a, b) { return (b.duracao_min || 0) - (a.duracao_min || 0); })[0];
-    if (longo && longo.duracao_min) itens.push(['⏱️', 'Maratonista', longo.aluno_nome, 'um treino de ' + minTxt(longo.duracao_min)]);
+    if (longo && longo.duracao_min) itens.push(['relogio', 'Maratonista', longo.aluno_nome, 'um treino de ' + minTxt(longo.duracao_min)]);
     var cheio = daSemana.slice().sort(function (a, b) { return (b.exercicios || 0) - (a.exercicios || 0); })[0];
-    if (cheio && cheio.exercicios) itens.push(['🏋️', 'Treino mais completo', cheio.aluno_nome, cheio.exercicios + (cheio.exercicios === 1 ? ' exercício' : ' exercícios') + ' em um treino']);
+    if (cheio && cheio.exercicios) itens.push(['haltere', 'Treino mais completo', cheio.aluno_nome, cheio.exercicios + (cheio.exercicios === 1 ? ' exercício' : ' exercícios') + ' em um treino']);
     var cedo = daSemana.slice().sort(function (a, b) { var x = inicioDe(a), y = inicioDe(b); return (x.getHours() * 60 + x.getMinutes()) - (y.getHours() * 60 + y.getMinutes()); })[0];
-    if (cedo) itens.push(['🌅', 'Madrugador', cedo.aluno_nome, 'começou às ' + hhmm(inicioDe(cedo))]);
+    if (cedo) itens.push(['amanhecer', 'Madrugador', cedo.aluno_nome, 'começou às ' + hhmm(inicioDe(cedo))]);
     var tarde = daSemana.slice().sort(function (a, b) { var x = inicioDe(a), y = inicioDe(b); return (y.getHours() * 60 + y.getMinutes()) - (x.getHours() * 60 + x.getMinutes()); })[0];
-    if (tarde && tarde !== cedo) itens.push(['🦉', 'Coruja', tarde.aluno_nome, 'começou às ' + hhmm(inicioDe(tarde))]);
-    if (!itens.length) return '<div class="card"><h3>Destaques</h3><p class="sub" style="margin:6px 0 0">Os destaques aparecem assim que a turma começar a treinar nesta semana. 😉</p></div>';
+    if (tarde && tarde !== cedo) itens.push(['lua', 'Coruja', tarde.aluno_nome, 'começou às ' + hhmm(inicioDe(tarde))]);
+    if (!itens.length) return '<div class="card"><h3>Destaques</h3><p class="sub" style="margin:6px 0 0">Os destaques aparecem assim que a turma começar a treinar nesta semana.</p></div>';
     return '<div class="card"><div class="card-titulo"><h3>Destaques da semana</h3></div><div class="destaques-fun">' + itens.map(function (x) {
-      return '<div class="df"><span class="df-emoji">' + x[0] + '</span><div class="cresce"><div class="df-tit">' + x[1] + '</div><div class="trunc"><b>' + esc(nomeCurto(x[2])) + '</b></div><div class="sub peq">' + esc(x[3]) + '</div></div></div>';
+      return '<div class="df"><span class="df-emoji">' + ic(x[0]) + '</span><div class="cresce"><div class="df-tit">' + x[1] + '</div><div class="trunc"><b>' + esc(nomeCurto(x[2])) + '</b></div><div class="sub peq">' + esc(x[3]) + '</div></div></div>';
     }).join('') + '</div></div>';
   }
 
@@ -357,9 +357,9 @@
       linha('Tempo na semana', st.minutos, comp && comp.minutos, minTxt) + linha('Treinos em 30 dias', st.mes, comp && comp.mes) +
       linha('Sequência atual (dias)', st.seqAtual, comp && comp.seqAtual) + linha('Maior sequência (dias)', st.seqMaior, comp && comp.seqMaior) +
       linha('Recordes na semana', st.recordes, comp && comp.recordes) + linha('Treino mais longo', st.maisLongo, comp && comp.maisLongo, minTxt) + '</tbody></table>';
-    var extra = '<div class="sub peq mt">' + (st.ultimo ? '🕒 Último treino ' + U.relativo(st.ultimo) : 'Ainda sem treinos registrados') +
-      (st.favorito ? '<br>❤️ Treino mais feito: <b>' + esc(st.favorito.nome) + '</b> (' + st.favorito.vezes + '×)' : '') +
-      (st.periodo ? '<br>🌤️ Costuma treinar de <b>' + st.periodo + '</b>' : '') + (st.treinos ? '<br>⏳ Média de ' + minTxt(st.media) + ' por treino' : '') + '</div>';
+    var extra = '<div class="sub peq mt">' + (st.ultimo ? ic('relogio', 'p') + ' Último treino ' + U.relativo(st.ultimo) : 'Ainda sem treinos registrados') +
+      (st.favorito ? '<br>' + ic('coracao', 'p') + ' Treino mais feito: <b>' + esc(st.favorito.nome) + '</b> (' + st.favorito.vezes + '×)' : '') +
+      (st.periodo ? '<br>' + ic('sol', 'p') + ' Costuma treinar de <b>' + st.periodo + '</b>' : '') + (st.treinos ? '<br>' + ic('ampulheta', 'p') + ' Média de ' + minTxt(st.media) + ' por treino' : '') + '</div>';
     return U.modal({ titulo: p.nome + (p.id === eu.id ? ' (você)' : ''), html: tab + extra, botoes: [{ texto: 'Fechar', valor: null }] });
   }
 
@@ -381,7 +381,7 @@
       var ass = lista.map(function (m) { return m.id; }).join(',');
       if (ass === ultimaAss) return; ultimaAss = ass;
       var perto = caixa.scrollHeight - caixa.scrollTop - caixa.clientHeight < 80, html = '', dia = '';
-      if (!lista.length) html = '<div class="vazio" style="margin:auto;text-align:center"><p class="sub">Ninguém falou ainda. Mande o primeiro “bom treino” para a turma! 💪</p></div>';
+      if (!lista.length) html = '<div class="vazio" style="margin:auto;text-align:center"><p class="sub">Ninguém falou ainda. Mande o primeiro “bom treino” para a turma!</p></div>';
       lista.forEach(function (m, i) {
         var k = U.chaveDia(m.criado_em), minha = m.remetente_id === eu.id;
         if (k !== dia) { dia = k; html += '<div class="chat-dia">' + esc(rotuloDia(m.criado_em)) + '</div>'; }

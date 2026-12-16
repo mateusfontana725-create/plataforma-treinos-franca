@@ -213,7 +213,7 @@
       }
 
       el.innerHTML = '<div class="pagina">' +
-        '<h1>' + saud + ', ' + esc(perfil.nome.split(' ')[0]) + '! 💪</h1>' +
+        '<h1>' + saud + ', ' + esc(perfil.nome.split(' ')[0]) + '</h1>' +
         '<p class="sub mb">' + (perfil.objetivo ? 'Objetivo: ' + esc(perfil.objetivo) : 'Bora treinar?') + '</p>' +
         (aberta ? '<a class="card linha nowrap" href="#/sessao/' + aberta.id + '" style="border-color:var(--ok);text-decoration:none;color:inherit">' +
           '<span class="pulso"></span><div class="cresce"><b>Treino em andamento</b><div class="sub peq">' + esc(aberta.treino_nome) +
@@ -323,7 +323,7 @@
     if (b) b.onclick = function () {
       b.disabled = true; b.textContent = 'Iniciando...';
       o.iniciar().then(function (s) {
-        U.toast('Treino iniciado! Seu professor foi avisado. Bom treino! 🔥', 'ok');
+        U.toast('Treino iniciado! Seu professor foi avisado. Bom treino!', 'ok');
         App.ir('/sessao/' + s.id);
       }).catch(function (e) { b.disabled = false; b.innerHTML = ic('play', 'p') + 'Iniciar treino'; U.erro(e); });
     };
@@ -433,10 +433,11 @@
     }
 
     el.innerHTML = '<div class="pagina">' +
-      '<div class="sessao-topo"><div class="linha entre nowrap"><div class="cresce"><b class="trunc" style="display:block">' + esc(treino.nome) + '</b>' +
-        '<span class="sub peq" id="txtProg"></span></div><span class="cronometro" id="cron">00:00</span><button class="btn btn-peq" id="btnModo" style="margin-left:8px"></button>' +
-        '<button class="btn btn-peq btn-fantasma" data-cancelar aria-label="Cancelar treino" title="Cancelar treino" style="margin-left:6px">' + ic('x', 'p') + '</button></div>' +
-        '<div class="barra-progresso" style="margin-top:8px"><div id="barra" style="width:0"></div></div></div>' +
+      '<div class="sessao-topo"><div class="topo-l1"><div class="barra-progresso"><div id="barra" style="width:0"></div></div>' +
+        '<button class="btn btn-peq" id="btnModo"></button>' +
+        '<button class="btn btn-peq btn-fantasma" data-cancelar aria-label="Cancelar treino" title="Cancelar treino">' + ic('x', 'p') + '</button></div>' +
+        '<div class="topo-l2"><div class="cresce"><div class="etapa">' + esc(treino.nome) + '</div><span class="sub peq" id="txtProg"></span></div>' +
+        '<span class="cronometro" id="cron">00:00</span></div></div>' +
       (circuito ? '<div class="msg msg-aviso mb" style="margin-top:0"><b>Circuito:</b> faça os exercícios um após o outro, na ordem. Só descanse quando o treino indicar. ' +
         U.info('Em cada exercício aparece se há descanso antes do próximo. Sem descanso, passe direto.') + '</div>' : '') +
       (treino.descricao ? '<div class="msg msg-aviso mb" style="margin-top:0">' + esc(treino.descricao) + '</div>' : '') +
@@ -508,14 +509,14 @@
       atualizar();
       var cards = g.map(function (i) { return exHtml(treino.exercicios[i], i); }).join('');
       $('#foco', el).innerHTML =
-        '<div class="foco-topo"><div class="segs">' + blocos.map(function (g2, b2) {
+        '<div class="foco-topo"><div class="topo-l1"><div class="segs">' + blocos.map(function (g2, b2) {
           return '<button class="seg ' + (blocoFeito(b2) ? 'feito ' : '') + (b2 === bi ? 'atual' : '') + '" data-ir="' + g2[0] + '" aria-label="Exercício ' + (g2[0] + 1) + '"></button>';
         }).join('') + '</div>' +
-        '<div class="linha entre nowrap" style="margin-top:10px"><div class="cresce"><b class="trunc" style="display:block">' + esc(treino.nome) + '</b>' +
-          '<span class="sub peq">' + (g.length > 1 ? rotuloBloco(g.length) + ' · exercícios ' + (g[0] + 1) + '–' + (g[g.length - 1] + 1) : 'Exercício ' + (g[0] + 1)) + ' de ' + n + '</span></div>' +
-          '<span class="cronometro" id="cronFoco">' + cronTxt() + '</span>' +
-          '<button class="btn btn-peq" data-modo="lista" style="margin-left:8px">' + ic('menu', 'p') + 'Ver treino todo</button>' +
-          '<button class="btn btn-peq btn-fantasma" data-cancelar aria-label="Cancelar treino" title="Cancelar treino" style="margin-left:6px">' + ic('x', 'p') + '</button></div></div>' +
+          '<button class="btn btn-peq" data-modo="lista">' + ic('menu', 'p') + 'Ver treino todo</button>' +
+          '<button class="btn btn-peq btn-fantasma" data-cancelar aria-label="Cancelar treino" title="Cancelar treino">' + ic('x', 'p') + '</button></div>' +
+        '<div class="topo-l2"><div class="cresce"><div class="etapa">' + esc(g.map(function (i) { return treino.exercicios[i].exercicio; }).join(' + ')) + '</div>' +
+          '<span class="sub peq">' + esc(treino.nome) + ' · ' + (g.length > 1 ? rotuloBloco(g.length) + ' · exercícios ' + (g[0] + 1) + '–' + (g[g.length - 1] + 1) : 'Exercício ' + (g[0] + 1)) + ' de ' + n + '</span></div>' +
+          '<span class="cronometro" id="cronFoco">' + cronTxt() + '</span></div></div>' +
         '<div class="foco-corpo">' + blocoHtml(g, cards) + '</div>' +
         '<div class="foco-rodape">' + (bi > 0 ? '<button class="btn" data-nav="-1">' + ic('esquerda', 'p') + 'Anterior</button>' : '<span></span>') +
           (bi < blocos.length - 1 ? '<button class="btn btn-primario" data-nav="1">Próximo' + ic('direita', 'p') + '</button>'
@@ -587,7 +588,7 @@
           // bi-set: sem descanso entre os exercícios do bloco; descansa depois do último
           var gBloco = blocos[blocoDo[treino.exercicios.indexOf(e)]];
           var ultimoDoBloco = treino.exercicios[gBloco[gBloco.length - 1]] === e;
-          if (acabouTudo) { pararDescanso(); U.toast('<b>Tudo feito! 🎉</b>Toque em "Finalizar treino".', 'ok'); }
+          if (acabouTudo) { pararDescanso(); U.toast('<b>Tudo feito!</b>Toque em "Finalizar treino".', 'ok'); }
           else if (ultimoDoBloco) {
             var segD = descansoDe(e);
             if (segD > 0) iniciarDescanso(segD);
@@ -635,7 +636,7 @@
       var feitos = atualizar(), total = treino.exercicios.length;
       U.modal({
         titulo: 'Finalizar treino',
-        html: (feitos < total ? '<div class="msg msg-aviso" style="margin-top:0">Você marcou ' + feitos + ' de ' + total + ' exercícios. Tudo bem finalizar assim mesmo.</div>' : '<p class="sub">Mandou bem! 🎉</p>') +
+        html: (feitos < total ? '<div class="msg msg-aviso" style="margin-top:0">Você marcou ' + feitos + ' de ' + total + ' exercícios. Tudo bem finalizar assim mesmo.</div>' : '<p class="sub">Mandou bem!</p>') +
           '<form><label>Como foi o esforço? (1 = muito leve, 10 = máximo)</label>' +
           '<div class="series" id="esforco">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) {
             return '<button type="button" class="serie" data-n="' + n + '">' + n + '</button>';
@@ -662,7 +663,7 @@
         clearInterval(cron); pararDescanso(); document.body.classList.remove('foco-ativo');
         var min = U.duracaoMin(sessao.iniciado_em);
         return API.recordesDaSessao(sessao.id).catch(function () { return []; }).then(function (recs) {
-          el.innerHTML = '<div class="pagina centro" style="padding-top:8vh"><div style="font-size:4rem">🏆</div><h1>Treino concluído!</h1>' +
+          el.innerHTML = '<div class="pagina centro" style="padding-top:8vh"><div class="icone-grande">' + ic('trofeu', 'g') + '</div><h1>Treino concluído!</h1>' +
             '<p class="sub">' + esc(treino.nome) + ' · ' + U.duracaoTxt(min) + '</p>' +
             (recs.length ? '<div class="mt"><h3>Novo recorde!</h3>' + recs.map(function (r) {
               return '<div class="recorde-linha">' + ic('trofeu') + '<span><b>' + esc(r.exercicio) + '</b> · ' + esc(r.carga_txt) + '</span></div>';

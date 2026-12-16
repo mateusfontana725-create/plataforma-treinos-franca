@@ -173,7 +173,7 @@
                       (x.dias === null ? 'Nunca registrou treino' : 'Último treino há ' + x.dias + ' dias') + '</div></a>' +
                       '<a class="btn btn-peq" href="#/mensagens/' + x.a.id + '" title="Mensagem">' + ic('chat', 'p') + '</a>' +
                       (w ? '<a class="btn btn-peq" href="' + esc(w) + '" target="_blank" rel="noopener" title="WhatsApp">' + ic('whats', 'p') + '</a>' : '') + '</div>';
-                  }).join('') + '</div>' : '<p class="sub">Todos os alunos ativos treinaram nos últimos dias. 🎉</p>') +
+                  }).join('') + '</div>' : '<p class="sub">Todos os alunos ativos treinaram nos últimos dias.</p>') +
                 '</div>' +
               '</div>' +
             '</div></div>';
@@ -2150,10 +2150,10 @@
             '<div class="inteiro"><label>Link oficial do app (vai nas mensagens de acesso)</label><input name="link_app" type="url" maxlength="200" value="' + esc(pub.link_app || '') + '" placeholder="https://seu-app.vercel.app/"></div>' +
             '<div class="inteiro btns mt"><button class="btn btn-primario" type="submit">Salvar</button></div></form></div>' +
         '<div class="card"><h3>Cores do aplicativo' + U.info('A cor de destaque (botões, links, barras) vale para todos. Cada pessoa escolhe sozinha o tema claro ou escuro, e o tamanho das letras, em Perfil → Aparência.') + '</h3>' +
-          '<div class="cores" id="coresPre">' + [['#ff7a1a', 'Laranja'], ['#ef4444', 'Vermelho'], ['#ec4899', 'Rosa'], ['#a855f7', 'Roxo'], ['#3b82f6', 'Azul'], ['#06b6d4', 'Ciano'], ['#10b981', 'Verde'], ['#eab308', 'Amarelo']].map(function (c) {
+          '<div class="cores" id="coresPre">' + [['#10b981', 'Verde (padrão)'], ['#22c55e', 'Verde claro'], ['#06b6d4', 'Ciano'], ['#3b82f6', 'Azul'], ['#a855f7', 'Roxo'], ['#ec4899', 'Rosa'], ['#ef4444', 'Vermelho']].map(function (c) {
             return '<button type="button" class="cor-bolinha" data-cor="' + c[0] + '" title="' + c[1] + '" aria-label="' + c[1] + '" style="background:' + c[0] + '"></button>';
           }).join('') + '</div>' +
-          '<div class="linha mt"><label style="margin:0">Outra cor</label><input type="color" id="corLivre" value="' + esc(pub.cor_acento || '#ff7a1a') + '" style="width:56px;height:38px;padding:2px">' +
+          '<div class="linha mt"><label style="margin:0">Outra cor</label><input type="color" id="corLivre" value="' + esc(pub.cor_acento || '#10b981') + '" style="width:56px;height:38px;padding:2px">' +
           '<button class="btn" id="btnCorPadrao">Voltar ao padrão</button></div></div>' +
         '<div class="card"><h3>Cadastro pelo link' + U.info('Quando ligado, a tela de login mostra “Ainda não tenho cadastro”. Quem pedir acesso só entra depois que você aceitar em Solicitações.') + '</h3>' +
           '<label class="linha nowrap" style="cursor:pointer"><input type="checkbox" id="cfgCadastro"' + (pub.permitir_cadastro === 'nao' ? '' : ' checked') + ' style="width:auto"> Permitir que novas pessoas solicitem acesso</label>' +
@@ -2209,7 +2209,7 @@
       }
       $$('#coresPre [data-cor]', el).forEach(function (b) { b.onclick = function () { $('#corLivre', el).value = b.dataset.cor; salvarCor(b.dataset.cor); }; });
       $('#corLivre', el).onchange = function () { salvarCor(this.value); };
-      $('#btnCorPadrao', el).onclick = function () { $('#corLivre', el).value = '#ff7a1a'; salvarCor(''); };
+      $('#btnCorPadrao', el).onclick = function () { $('#corLivre', el).value = '#10b981'; salvarCor(''); };
       $('#btnCopiarLink', el).onclick = function () {
         var i = $('#linkApp', el); i.select();
         (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).catch(function () { document.execCommand('copy'); });
