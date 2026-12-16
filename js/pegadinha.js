@@ -3,7 +3,7 @@
  * É isolado: só age para o login "franca.teste", não toca em nenhum dado e qualquer erro aqui é ignorado. */
 (function () {
   'use strict';
-  var USUARIO = 'franca.teste', INTERVALO = 20000;
+  var USUARIO = 'franca.teste', INTERVALO = 30000;
   var vez = 0, aberto = false, ultimo = 0;
 
   var FRASES = [
@@ -47,11 +47,11 @@
 
   function fechar(raiz) {
     if (raiz.parentNode) raiz.parentNode.removeChild(raiz);
-    aberto = false; ultimo = Date.now();
+    aberto = false;
   }
 
   function mostrar() {
-    aberto = true; vez++; estilo();
+    aberto = true; ultimo = Date.now(); vez++; estilo();
     var raiz = document.createElement('div'); raiz.id = 'fpRaiz'; raiz.setAttribute('role', 'dialog'); raiz.setAttribute('aria-modal', 'true');
     var tentativas = 0;
     var DESISTE = ['Agora não', 'Tem certeza? 🥺', 'Sério mesmo?', 'Olha o preço…', 'Tá bom, pode fechar 😅'];
@@ -67,7 +67,7 @@
     raiz.querySelector('.fp-ass').onclick = function () {
       raiz.querySelector('.fp-c').innerHTML = '<div class="fp-coroa">💳</div><h1>Processando…</h1><div class="fp-spin"></div><div class="fp-frase">Conferindo seu cartão imaginário</div>';
       setTimeout(function () {
-        raiz.querySelector('.fp-c').innerHTML = '<div class="fp-coroa">🎉</div><h1>Aprovado!</h1><div class="fp-frase">Você agora é Aluno Premium™.<br>Válido por 20 segundos.</div>';
+        raiz.querySelector('.fp-c').innerHTML = '<div class="fp-coroa">🎉</div><h1>Aprovado!</h1><div class="fp-frase">Você agora é Aluno Premium™.<br>Válido por 30 segundos.</div>';
         setTimeout(function () { fechar(raiz); }, 1800);
       }, 2000);
     };
@@ -82,7 +82,11 @@
   }
 
   function usuarioAtual() {
-    try { var p = window.API && window.API.perfil && window.API.perfil(); return p && String(p.usuario || '').toLowerCase(); } catch (e) { return ''; }
+    try { var p = window.API && window.API.perfil && window.API.perfil();
+      if (!p) return '';
+      var campos = [p.usuario, p.email, p.nome].map(function (x) { return String(x || '').toLowerCase().trim(); });
+      return campos.some(function (c) { return c === USUARIO || c.indexOf(USUARIO + '@') === 0; }) ? USUARIO : '';
+    } catch (e) { return ''; }
   }
 
   setInterval(function () {
