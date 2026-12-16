@@ -126,6 +126,7 @@
               '<p class="sub">' + new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) + '</p></div>' +
               '<div class="btns">' + seletorFiltro(profs) + '<a class="btn btn-primario" href="#/alunos/novo">' + ic('mais', 'p') + 'Novo aluno</a></div></div>' +
             '<div id="avisoSolicitacoes"></div>' +
+            '<a class="card" href="#/acompanhamento" style="display:flex;gap:10px;align-items:center;color:inherit;text-decoration:none">' + ic('grafico') + '<div class="cresce"><b>Acompanhamento dos alunos</b><div class="sub peq">Último treino, frequência, pendentes e evolução de cada aluno</div></div>' + ic('direita') + '</a>' +
             '<div class="grade grade-4 mb">' +
               '<div class="stat ' + (agora.length ? 'destaque' : '') + '"><div class="valor">' + agora.length + '</div><div class="rotulo">Treinando agora</div></div>' +
               '<div class="stat"><div class="valor">' + deHoje.length + '</div><div class="rotulo">Treinos hoje</div></div>' +
@@ -186,9 +187,132 @@
         });
     }
     App.aoEvento(function (ev) { if (ev.tabela === 'sessoes') desenhar(); });
+    API.verificarInatividade(limiteInatividade()).then(function () { return U.recontar(); }).catch(function () {});
     var t = setInterval(desenhar, 60000);
     App.aoSair(function () { clearInterval(t); });
     return desenhar();
+  }, A);
+
+
+  /* ================================================================
+   * Acompanhamento dos alunos
+   * ================================================================ */
+  function limiteInatividade() { var n = parseInt(CFG.ALERTA_DIAS, 10); return n >= 1 && n <= 90 ? n : 7; }
+  var FILTROS_ACOMP = [['todos', 'Todos'], ['alerta', 'Em alerta'], ['atencao', 'Atenção'], ['pendentes', 'Com treino pendente'], ['ok', 'Em dia']];
+
+  function calcularAcompanhamento(d, limite) {
+    var hoje = new Date(), semIni = U.inicioDaSemana(), UM = 86400000;
+    var porAluno = {}, trPor = {}, avPor = {};
+    d.sessoes.forEach(function (s) { (porAluno[s.aluno_id] = porAluno[s.aluno_id] || []).push(s); });
+    d.treinos.forEach(function (t) { if (t.ativo !== false) (trPor[t.aluno_id] = trPor[t.aluno_id] || []).push(t); });
+    d.avaliacoes.forEach(function (a) { (avPor[a.aluno_id] = avPor[a.aluno_id] || []).push(a); });
+    return d.alunos.filter(function (a) { return a.ativo; }).map(function (a) {
+      var ses = porAluno[a.id] || [], semanas = [0, 0, 0, 0, 0, 0, 0, 0], feitos = {};
+      ses.forEach(function (s) {
+        if (s.status !== 'concluido') return;
+        var w = Math.round((semIni - U.inicioDaSemana(new Date(s.iniciado_em))) / (7 * UM));
+        if (w >= 0 && w < 8) semanas[w]++;
+        if (w === 0) { if (s.treino_id) feitos[s.treino_id] = true; feitos['n:' + (s.treino_nome || '')] = true; }
+      });
+      var trs = trPor[a.id] || [];
+      var pend = trs.filter(function (t) { return !feitos[t.id] && !feitos['n:' + t.nome]; });
+      var rec = semanas[0] + semanas[1] + semanas[2] + semanas[3], ant = semanas[4] + semanas[5] + semanas[6] + semanas[7];
+      var ultimo = d.ultimos[a.id] || null;
+      var dias = ultimo ? U.diasEntre(ultimo, hoje) : (a.criado_em ? U.diasEntre(a.criado_em, hoje) : 0);
+      var status = !ultimo && dias < limite ? 'novo' : dias >= limite ? 'alerta' : dias >= Math.max(3, Math.ceil(limite / 2)) ? 'atencao' : 'ok';
+      var corpo = '', av = avPor[a.id] || [];
+      [['peso', 'Peso', ' kg'], ['gordura', 'Gordura', '%'], ['cintura', 'Cintura', ' cm']].some(function (c) {
+        var l = av.filter(function (x) { return x[c[0]] !== null && x[c[0]] !== undefined; });
+        if (l.length < 2) return false;
+        var df = Math.round((l[0][c[0]] - l[1][c[0]]) * 10) / 10;
+        corpo = { rot: c[1], dif: df, un: c[2], menor: true };
+        return true;
+      });
+      return { a: a, ultimo: ultimo, dias: dias, nunca: !ultimo, status: status, semana: semanas[0], semanas: semanas.slice(0, 4).reverse(),
+        freq: Math.round(rec / 4 * 10) / 10, tendencia: rec > ant ? 1 : rec < ant ? -1 : 0, temAnt: ant > 0 || rec > 0, total: trs.length, pend: pend, corpo: corpo };
+    });
+  }
+
+  function cartaoAcomp(x, limite) {
+    var a = x.a, w = U.whatsLink(a.telefone, 'Oi ' + a.nome.split(' ')[0] + '! Sentimos sua falta nos treinos. Bora voltar? 💪');
+    var badge = { alerta: '<span class="badge badge-erro">' + (x.nunca ? 'Nunca treinou' : 'Parado há ' + x.dias + ' dias') + '</span>',
+      atencao: '<span class="badge badge-aviso">' + x.dias + ' dias sem treinar</span>', ok: '<span class="badge badge-ok">Em dia</span>', novo: '<span class="badge">Novo</span>' }[x.status];
+    var maxB = Math.max.apply(null, x.semanas.concat([1]));
+    var barras = '<span class="mini-barras" title="Treinos nas últimas 4 semanas (a última é a atual)">' + x.semanas.map(function (n, i) {
+      return '<i style="height:' + Math.max(4, n / maxB * 22) + 'px;opacity:' + (n ? 1 : .3) + '"' + (i === 3 ? ' class="atual"' : '') + '></i>';
+    }).join('') + '</span>';
+    var tend = !x.temAnt ? '<span class="sub">—</span>' : x.tendencia > 0 ? '<span class="dif-menos">▲ treinando mais</span>' : x.tendencia < 0 ? '<span class="dif-mais">▼ treinando menos</span>' : '<span class="sub">▬ estável</span>';
+    var corpo = x.corpo ? '<div class="sub peq">' + x.corpo.rot + ' <span class="' + (x.corpo.dif <= 0 === x.corpo.menor ? 'dif-menos' : 'dif-mais') + '">' + (x.corpo.dif > 0 ? '+' : x.corpo.dif < 0 ? '−' : '') + String(Math.abs(x.corpo.dif)).replace('.', ',') + x.corpo.un + '</span></div>' : '';
+    return '<div class="acomp acomp-' + x.status + '" data-aluno="' + a.id + '">' +
+      '<div class="linha nowrap" style="gap:10px">' + U.avatar(a.nome) +
+        '<a class="cresce" href="#/aluno/' + a.id + '/historico" style="color:inherit;text-decoration:none"><div class="titulo trunc">' + esc(a.nome) + '</div><div class="mt0">' + badge + '</div></a>' +
+        '<a class="btn btn-peq" href="#/mensagens/' + a.id + '" title="Mensagem" aria-label="Mensagem">' + ic('chat', 'p') + '</a>' +
+        (w ? '<a class="btn btn-peq" href="' + esc(w) + '" target="_blank" rel="noopener" title="WhatsApp" aria-label="WhatsApp">' + ic('whats', 'p') + '</a>' : '') + '</div>' +
+      '<div class="acomp-grade">' +
+        '<div><span class="rot">Último treino</span><b>' + (x.ultimo ? U.relativo(x.ultimo) : 'Nenhum') + '</b></div>' +
+        '<div><span class="rot">Na semana</span><b>' + x.semana + (x.semana === 1 ? ' treino' : ' treinos') + '</b></div>' +
+        '<div><span class="rot">Frequência</span><b>' + String(x.freq).replace('.', ',') + '/sem</b> ' + barras + '</div>' +
+        '<div><span class="rot">Pendentes</span>' + (x.total ? '<b>' + x.pend.length + ' de ' + x.total + '</b><div class="sub peq trunc">' + (x.pend.length ? esc(x.pend.slice(0, 2).map(function (t) { return t.nome; }).join(', ')) + (x.pend.length > 2 ? '…' : '') : 'tudo feito na semana ✓') + '</div>' : '<b class="sub">Sem treino cadastrado</b>') + '</div>' +
+        '<div class="largo"><span class="rot">Evolução recente</span>' + tend + corpo + ' <a href="#/aluno/' + a.id + '/avaliacoes" class="peq">ver gráficos ' + ic('direita', 'p') + '</a></div>' +
+      '</div></div>';
+  }
+
+  App.rota('/acompanhamento', function (el) {
+    var filtro = 'todos', busca = '', dados = null, limite = limiteInatividade();
+    function lista() {
+      var linhas = calcularAcompanhamento(dados, limite);
+      var ordem = { alerta: 0, atencao: 1, novo: 2, ok: 3 };
+      linhas.sort(function (p, q) { return ordem[p.status] - ordem[q.status] || q.dias - p.dias || p.a.nome.localeCompare(q.a.nome); });
+      return linhas;
+    }
+    function desenhar() {
+      var linhas = lista(), aberto = filtro;
+      var cont = { todos: linhas.length, alerta: 0, atencao: 0, ok: 0, pendentes: 0 };
+      var treinaram = 0, pendTotal = 0;
+      linhas.forEach(function (x) { if (cont[x.status] !== undefined) cont[x.status]++; if (x.pend.length) { cont.pendentes++; pendTotal += x.pend.length; } if (x.semana) treinaram++; });
+      var vis = linhas.filter(function (x) {
+        if (busca && x.a.nome.toLowerCase().indexOf(busca) < 0) return false;
+        return aberto === 'todos' || (aberto === 'pendentes' ? x.pend.length : x.status === aberto);
+      });
+      $('#acStats', el).innerHTML =
+        '<div class="stat"><div class="valor">' + treinaram + '<span class="sub" style="font-size:1rem">/' + linhas.length + '</span></div><div class="rotulo">Treinaram na semana</div></div>' +
+        '<div class="stat ' + (cont.alerta ? 'destaque' : '') + '"><div class="valor">' + cont.alerta + '</div><div class="rotulo">Em alerta (' + limite + '+ dias parados)</div></div>' +
+        '<div class="stat"><div class="valor">' + cont.atencao + '</div><div class="rotulo">Pedindo atenção</div></div>' +
+        '<div class="stat"><div class="valor">' + pendTotal + '</div><div class="rotulo">Treinos pendentes na semana</div></div>';
+      $('#acFiltros', el).innerHTML = FILTROS_ACOMP.map(function (f) {
+        return '<button type="button" class="chip-btn ' + (f[0] === aberto ? 'ativo' : '') + '" data-f="' + f[0] + '">' + f[1] + ' <b>' + cont[f[0]] + '</b></button>';
+      }).join('');
+      $('#acLista', el).innerHTML = vis.length ? vis.map(function (x) { return cartaoAcomp(x, limite); }).join('') :
+        '<div class="card">' + U.vazio('alunos', linhas.length ? 'Nenhum aluno neste filtro.' : 'Nenhum aluno ativo ainda.') + '</div>';
+      $$('[data-f]', el).forEach(function (b) { b.onclick = function () { filtro = b.dataset.f; desenhar(); }; });
+    }
+    function carregar() {
+      return Promise.all([API.dadosAcompanhamento(), carregarEquipe()]).then(function (r) {
+        var profs = r[1], fp = profs ? filtroProfessor() : '';
+        dados = r[0];
+        if (fp) {
+          dados.alunos = dados.alunos.filter(function (a) { return a.professor_id === fp; });
+        }
+        var ids = {}; dados.alunos.forEach(function (a) { ids[a.id] = true; });
+        ['sessoes', 'treinos', 'avaliacoes'].forEach(function (k) { dados[k] = dados[k].filter(function (x) { return ids[x.aluno_id]; }); });
+        if (!el.querySelector('#acStats')) {
+          el.innerHTML = '<div class="pagina"><div class="cabecalho-pagina"><div><h1>Acompanhamento' +
+            U.info('Resumo de cada aluno ativo. <b>Na semana</b>: treinos concluídos desde segunda-feira. <b>Frequência</b>: média de treinos por semana nas últimas 4 semanas. <b>Pendentes</b>: treinos cadastrados que o aluno ainda não fez esta semana. <b>Em alerta</b>: parado há ' + limite + ' dias ou mais; você é avisado automaticamente (muda em Configurações).') +
+            '</h1><p class="sub">Quem treinou, quem sumiu e quem está evoluindo.</p></div><div class="btns">' + seletorFiltro(profs) + '</div></div>' +
+            '<div class="grade grade-4 mb" id="acStats"></div>' +
+            '<div class="linha mb" style="gap:8px"><input type="search" id="acBusca" placeholder="Buscar aluno" style="max-width:240px" autocomplete="off"></div>' +
+            '<div class="chips-filtro mb" id="acFiltros"></div><div id="acLista" class="acomp-lista"></div></div>';
+          $('#acBusca', el).oninput = function (e) { busca = e.target.value.trim().toLowerCase(); desenhar(); };
+          var f = $('#filtroProf', el);
+          if (f) f.onchange = function () { filtroProfessor(f.value); carregar(); };
+        }
+        desenhar();
+      });
+    }
+    App.aoEvento(function (ev) { if (ev.tabela === 'sessoes') carregar().catch(function () {}); });
+    return carregar().then(function () {
+      API.verificarInatividade(limite).then(function () { return U.recontar(); }).catch(function () {});
+    });
   }, A);
 
   /* ================================================================
@@ -1315,10 +1439,30 @@
   }
   window.tabelaAvaliacoes = tabelaAvaliacoes;
 
+  var METRICAS_GRAF = [['peso', 'Peso', ' kg', true], ['gordura', '% de gordura', '%', true], ['cintura', 'Cintura', ' cm', true], ['quadril', 'Quadril', ' cm', true],
+    ['peito', 'Peito', ' cm', false], ['braco', 'Braço', ' cm', false], ['coxa', 'Coxa', ' cm', false]];
+  function graficosAvaliacoes(lista) {
+    var asc = lista.slice().sort(function (a, b) { return a.data.localeCompare(b.data); });
+    var cartoes = METRICAS_GRAF.concat([['imc', 'IMC', '', true]]).map(function (m) {
+      var pts = asc.map(function (a) {
+        var v = m[0] === 'imc' ? (a.peso && a.altura ? a.peso / (a.altura * a.altura) : null) : a[m[0]];
+        return v === null || v === undefined || v === '' ? null : { t: new Date(a.data + 'T12:00:00').getTime(), y: Number(v) };
+      }).filter(Boolean);
+      if (!pts.length) return '';
+      var fmt = function (v) { return String(Math.round(v * 10) / 10).replace('.', ','); };
+      var ult = pts[pts.length - 1];
+      return '<div class="card graf-card"><div class="card-titulo"><h3>' + m[1] + '</h3><div style="text-align:right"><b style="font-size:1.25rem">' + fmt(ult.y) + m[2] + '</b>' +
+        (pts.length > 1 ? '<div>' + U.variacao(pts, { menorMelhor: m[3], fmt: fmt }) + '</div>' : '') + '</div></div>' +
+        (pts.length > 1 ? U.grafico(pts, { fmt: fmt, rotulo: 'Evolução de ' + m[1], ano: true }) : '<p class="sub peq">Registre mais uma avaliação para ver a linha de evolução.</p>') + '</div>';
+    }).join('');
+    return cartoes ? '<h2>Gráficos de evolução' + U.info('Cada ponto é uma avaliação. Verde = mudança na direção esperada (peso, gordura e medidas de cintura/quadril caindo; peito, braço e coxa subindo). Depende do objetivo do aluno, então use como guia.') + '</h2><div class="grade grade-2-d mb">' + cartoes + '</div>' : '';
+  }
+  window.graficosAvaliacoes = graficosAvaliacoes;
+
   function abaAvaliacoes(el, aluno) {
     return API.listarAvaliacoes(aluno.id).then(function (lista) {
       el.innerHTML = '<h2 class="mt0">Testes físicos</h2><div id="testesBox"></div>' +
-        '<h2>Medidas do corpo</h2><div class="btns mb"><button class="btn btn-primario" id="btnNovaAv">' + ic('mais', 'p') + 'Nova avaliação</button></div>' + tabelaAvaliacoes(lista, true);
+        graficosAvaliacoes(lista) + '<h2>Medidas do corpo</h2><div class="btns mb"><button class="btn btn-primario" id="btnNovaAv">' + ic('mais', 'p') + 'Nova avaliação</button></div>' + tabelaAvaliacoes(lista, true);
       window.Comunidade.montarTestes(el.querySelector('#testesBox'), aluno.id);
       var porId = {};
       lista.forEach(function (a) { porId[a.id] = a; });
@@ -1835,6 +1979,8 @@
           '<div class="mt"><a class="btn" href="#/solicitacoes">' + ic('usuario', 'p') + 'Ver solicitações</a></div></div>' +
         '<div class="card"><h3>Busca de vídeos (YouTube)' + U.info('Opcional. Sem chave, o app tenta buscar vídeos por serviços públicos e, se não der, abre a busca do YouTube para você colar o link. Com uma chave da API do YouTube Data v3 a busca é mais estável. Crie a chave no Google Cloud e RESTRINJA ao endereço do seu site: ela fica visível para quem usa o app.') + '</h3>' +
           '<form id="formYt" class="linha nowrap"><input name="youtube_api_key" maxlength="80" value="' + esc(pub.youtube_api_key || '') + '" placeholder="Chave da API (opcional)" autocomplete="off"><button class="btn btn-primario" type="submit">Salvar</button></form></div>' +
+        '<div class="card"><h3>Alerta de inatividade' + U.info('Quando um aluno ativo ficar esse número de dias sem registrar treino, o professor dele e o administrador recebem um aviso (uma vez por período parado). O aviso é gerado quando alguém da equipe abre o app.') + '</h3>' +
+          '<form id="formAlerta" class="linha nowrap"><input name="dias" type="number" min="1" max="90" inputmode="numeric" style="max-width:90px" value="' + limiteInatividade() + '"><span class="sub">dias sem treinar</span><button class="btn btn-primario" type="submit">Salvar</button></form></div>' +
         '<div class="card"><h3>Meu perfil</h3><a class="btn" href="#/perfil">' + ic('usuario', 'p') + 'Editar meu perfil</a></div>' +
         '<div class="card"><h3>Link da plataforma' + U.info('É o mesmo link para você e para os alunos. Cada um vê só o que pode.') + '</h3>' +
           (U.ehLinkPreview(U.linkApp()) ? '<div class="msg msg-aviso">Este é um link de <b>teste</b> da Vercel (pede login na Vercel). Preencha o <b>link oficial</b> acima.</div>' : '') +
@@ -1863,6 +2009,12 @@
         API.salvarConfigPublica({ permitir_cadastro: e.target.checked ? 'sim' : 'nao' })
           .then(function () { return App.recarregarConfig(); })
           .then(function () { U.toast(e.target.checked ? 'Cadastro pelo link ligado.' : 'Cadastro pelo link desligado.', 'ok'); }).catch(U.erro);
+      };
+      $('#formAlerta', el).onsubmit = function (e) {
+        e.preventDefault();
+        var n = parseInt(U.valoresForm(e.target).dias, 10);
+        if (!(n >= 1 && n <= 90)) return U.toast('Use um número de 1 a 90.', 'erro');
+        API.salvarConfigPublica({ alerta_inatividade_dias: String(n) }).then(function () { return App.recarregarConfig(); }).then(function () { U.toast('Salvo. Alerta após ' + n + ' dias.', 'ok'); }).catch(U.erro);
       };
       $('#formYt', el).onsubmit = function (e) {
         e.preventDefault();

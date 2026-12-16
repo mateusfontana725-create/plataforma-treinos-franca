@@ -349,13 +349,13 @@
   function itensNav(p) {
     if (p.papel === 'admin') {
       return [
-        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Alunos'], ['/turmas', 'turma', 'Turmas'], ['/professores', 'usuario', 'Equipe'],
+        ['/painel', 'casa', 'Painel'], ['/acompanhamento', 'grafico', 'Acompanhar'], ['/alunos', 'alunos', 'Alunos'], ['/turmas', 'turma', 'Turmas'], ['/professores', 'usuario', 'Equipe'],
         ['/mensagens', 'chat', 'Mensagens', 'mensagens'], ['/modelos', 'livro', 'Biblioteca']
       ];
     }
     if (p.papel === 'professor') {
       return [
-        ['/painel', 'casa', 'Painel'], ['/alunos', 'alunos', 'Meus alunos'], ['/turmas', 'turma', 'Turmas'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
+        ['/painel', 'casa', 'Painel'], ['/acompanhamento', 'grafico', 'Acompanhar'], ['/alunos', 'alunos', 'Meus alunos'], ['/turmas', 'turma', 'Turmas'], ['/mensagens', 'chat', 'Mensagens', 'mensagens'],
         ['/modelos', 'livro', 'Biblioteca'], ['/notificacoes', 'sino', 'Avisos', 'notificacoes']
       ];
     }
@@ -553,7 +553,7 @@
   /* ================================================================
    * Telas comuns: notificações e chat
    * ================================================================ */
-  var ICONE_NOTIF = { treino_iniciado: 'play', treino_concluido: 'check', mensagem: 'chat', treino_atualizado: 'haltere' };
+  var ICONE_NOTIF = { inatividade: 'relogio', treino_iniciado: 'play', treino_concluido: 'check', mensagem: 'chat', treino_atualizado: 'haltere' };
 
   rota('/notificacoes', function (el) {
     function desenhar() {
@@ -730,7 +730,7 @@
   window.Tema = Tema;
 
   // Configurações editáveis pelo app (tabela config_publica) sobrepõem as de js/config.js.
-  var MAPA_CONFIG = { permitir_cadastro: 'PERMITIR_CADASTRO', nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR', link_app: 'LINK_APP', youtube_api_key: 'YOUTUBE_API_KEY' };
+  var MAPA_CONFIG = { permitir_cadastro: 'PERMITIR_CADASTRO', nome_academia: 'NOME_ACADEMIA', nome_professor: 'NOME_PROFESSOR', whatsapp_professor: 'WHATSAPP_PROFESSOR', link_app: 'LINK_APP', youtube_api_key: 'YOUTUBE_API_KEY', alerta_inatividade_dias: 'ALERTA_DIAS' };
   var PADRAO_CONFIG = {};
   Object.keys(MAPA_CONFIG).forEach(function (k) { PADRAO_CONFIG[k] = CFG[MAPA_CONFIG[k]] || ''; });
   function aplicarConfig(o) {
@@ -1002,7 +1002,51 @@
     return proximo();
   }
 
+  /* Gráfico de linha em SVG (sem biblioteca). pts: [{t: ms, y: número}] em ordem cronológica.
+   * opts: fmt(y) -> texto, menorMelhor (verde quando cai), cor. */
+  function grafico(pts, opts) {
+    opts = opts || {};
+    var fmt = opts.fmt || function (v) { return String(Math.round(v * 10) / 10).replace('.', ','); };
+    pts = (pts || []).filter(function (p) { return isFinite(p.y); });
+    if (!pts.length) return '';
+    var W = 320, H = 150, L = 42, Rr = 16, T = 18, B = 26;
+    var ys = pts.map(function (p) { return p.y; });
+    var min = Math.min.apply(null, ys), max = Math.max.apply(null, ys);
+    if (min === max) { min -= 1; max += 1; }
+    var folga = (max - min) * 0.15; min -= folga; max += folga;
+    var t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+    var X = function (t) { return pts.length === 1 || t1 === t0 ? (L + W - Rr) / 2 : L + (t - t0) / (t1 - t0) * (W - L - Rr); };
+    var Y = function (y) { return T + (max - y) / (max - min) * (H - T - B); };
+    var curto = function (t) { var d = new Date(t); return dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + (opts.ano ? '/' + String(d.getFullYear()).slice(2) : ''); };
+    var grade = [0, 1, 2].map(function (i) {
+      var v = max - (max - min) * i / 2, y = T + (H - T - B) * i / 2;
+      return '<line x1="' + L + '" x2="' + (W - Rr) + '" y1="' + y + '" y2="' + y + '" class="g-grade"/><text x="' + (L - 6) + '" y="' + (y + 3) + '" text-anchor="end" class="g-txt">' + esc(fmt(v)) + '</text>';
+    }).join('');
+    var linha = pts.map(function (p, i) { return (i ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p.y).toFixed(1); }).join(' ');
+    var area = pts.length > 1 ? '<path d="' + linha + ' L' + X(t1).toFixed(1) + ' ' + (H - B) + ' L' + X(t0).toFixed(1) + ' ' + (H - B) + ' Z" class="g-area"/>' : '';
+    var pontos = pts.map(function (p, i) {
+      var ult = i === pts.length - 1, x = X(p.t), y = Y(p.y);
+      return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (ult ? 5 : 3.5) + '" class="g-ponto' + (ult ? ' g-ult' : '') + '"><title>' + curto(p.t) + ': ' + esc(fmt(p.y)) + '</title></circle>' +
+        (ult || pts.length <= 4 ? '<text x="' + Math.min(x, W - Rr - 6).toFixed(1) + '" y="' + (y - 9).toFixed(1) + '" text-anchor="middle" class="g-val">' + esc(fmt(p.y)) + '</text>' : '');
+    }).join('');
+    var eixo = '<text x="' + X(t0).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="' + (pts.length === 1 ? 'middle' : 'start') + '" class="g-txt">' + curto(t0) + '</text>' +
+      (pts.length > 1 ? '<text x="' + X(t1).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="end" class="g-txt">' + curto(t1) + '</text>' : '');
+    return '<svg class="grafico" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(opts.rotulo || 'Gráfico de evolução') + '" preserveAspectRatio="xMidYMid meet">' + grade + area +
+      (pts.length > 1 ? '<path d="' + linha + '" class="g-linha"/>' : '') + pontos + eixo + '</svg>';
+  }
+  /* Variação entre o primeiro e o último ponto, já colorida (verde = melhorou). */
+  function variacao(pts, opts) {
+    opts = opts || {};
+    if (!pts || pts.length < 2) return '';
+    var d = Math.round((pts[pts.length - 1].y - pts[0].y) * 100) / 100;
+    if (!d) return '<span class="sub peq">sem mudança</span>';
+    var bom = opts.menorMelhor ? d < 0 : d > 0;
+    var fmt = opts.fmt || function (v) { return String(Math.round(v * 10) / 10).replace('.', ','); };
+    return '<span class="' + (bom ? 'dif-menos' : 'dif-mais') + '">' + (d > 0 ? '+' : '−') + esc(fmt(Math.abs(d))) + '</span> <span class="sub peq">desde ' + dataBR(new Date(pts[0].t).toISOString().slice(0, 10)) + '</span>';
+  }
+
   window.UI = {
+    grafico: grafico, variacao: variacao,
     ic: ic, esc: esc, urlSegura: urlSegura, $: $, $$: $$, avatar: avatar, iniciais: iniciais,
     dataBR: dataBR, horaBR: horaBR, dataHoraBR: dataHoraBR, chaveDia: chaveDia, relativo: relativo,
     inicioDoDia: inicioDoDia, inicioDaSemana: inicioDaSemana, diasEntre: diasEntre,

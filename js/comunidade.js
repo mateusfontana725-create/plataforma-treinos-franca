@@ -673,6 +673,8 @@
               '<button class="btn btn-peq" data-novo="' + esc(g.nome) + '" data-tipo="' + g.tipo + '">' + ic('mais', 'p') + 'Atualizar</button></div>' +
               '<div class="linha" style="gap:18px;margin-bottom:8px"><div><div class="sub peq">Último</div><b style="font-size:1.4rem">' + fmtValor(ult.valor, g.tipo) + '</b>' + dif + '</div>' +
               '<div><div class="sub peq">' + ic('trofeu', 'p') + 'Melhor</div><b style="font-size:1.4rem;color:var(--acento)">' + fmtValor(melhor.valor, g.tipo) + '</b></div></div>' +
+              (g.regs.length > 1 ? '<div class="mb">' + U.grafico(g.regs.slice().reverse().map(function (r) { return { t: new Date(r.data + 'T12:00:00').getTime(), y: Number(r.valor) }; }),
+                { fmt: function (v) { return fmtValor(v, g.tipo).replace(' reps', ''); }, rotulo: 'Evolução em ' + g.nome, ano: true }) + '<div class="sub peq">' + U.variacao(g.regs.slice().reverse().map(function (r) { return { t: new Date(r.data + 'T12:00:00').getTime(), y: Number(r.valor) }; }), { menorMelhor: inf.melhor === 'min', fmt: function (v) { return fmtValor(v, g.tipo).replace(' reps', ''); } }) + '</div></div>' : '') +
               '<div class="tabela-wrap"><table><tbody>' + g.regs.map(function (r) {
                 return '<tr><td>' + U.dataBR(r.data) + (r.observacoes ? '<div class="sub peq" style="white-space:normal">' + esc(r.observacoes) + '</div>' : '') + '</td>' +
                   '<td class="num"><b>' + fmtValor(r.valor, r.tipo) + '</b>' + (r.id === melhor.id ? ' ' + ic('trofeu', 'p') : '') + '</td>' +

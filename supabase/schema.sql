@@ -1392,3 +1392,47 @@ revoke execute on function public.mensagens_do_grupo(uuid, int) from public, ano
 revoke execute on function public.enviar_mensagem_grupo(uuid, text) from public, anon;
 grant execute on function public.mensagens_do_grupo(uuid, int) to authenticated;
 grant execute on function public.enviar_mensagem_grupo(uuid, text) to authenticated;
+
+-- ============================================================
+-- Acompanhamento dos alunos e alertas de inatividade
+-- ============================================================
+-- Último treino de cada aluno (o RLS já limita ao que o usuário pode ver).
+create or replace function public.ultimos_treinos()
+returns table (aluno_id uuid, ultimo timestamptz)
+language sql stable set search_path = public as $$
+  select s.aluno_id, max(s.iniciado_em) from public.sessoes s where s.status <> 'cancelado' group by s.aluno_id;
+$$;
+grant execute on function public.ultimos_treinos() to authenticated;
+
+-- Avisa o professor e o administrador de quem está há p_dias (ou mais) sem treinar.
+-- Um aviso por período de inatividade: só avisa de novo depois que o aluno treinar e parar outra vez.
+-- A tela da equipe chama isto ao abrir o painel / acompanhamento.
+create or replace function public.gerar_alertas_inatividade(p_dias int default 7) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  r record;
+  v_n int := 0;
+  v_dias int := greatest(1, coalesce(p_dias, 7));
+begin
+  if not public.eh_equipe() then raise exception 'Apenas professores e administradores.'; end if;
+  for r in
+    select a.id, a.nome, a.criado_em,
+           (select max(s.iniciado_em) from public.sessoes s where s.aluno_id = a.id and s.status <> 'cancelado') as ultimo
+    from public.perfis a
+    where a.papel = 'aluno' and a.ativo and not a.pendente and public.gerencia_aluno(a.id)
+  loop
+    if (current_date - coalesce(r.ultimo, r.criado_em)::date) >= v_dias
+       and not exists (select 1 from public.notificacoes n
+                       where n.tipo = 'inatividade' and n.aluno_id = r.id and n.criado_em > coalesce(r.ultimo, r.criado_em)) then
+      perform public.notificar_equipe('inatividade', r.nome || ' está sem treinar',
+        case when r.ultimo is null then 'Ainda não registrou nenhum treino (' || (current_date - r.criado_em::date) || ' dias desde o cadastro).'
+             else 'Último treino há ' || (current_date - r.ultimo::date) || ' dias.' end, r.id);
+      v_n := v_n + 1;
+    end if;
+  end loop;
+  return v_n;
+end;
+$$;
+grant execute on function public.gerar_alertas_inatividade(int) to authenticated;
+revoke execute on function public.ultimos_treinos() from public, anon;
+revoke execute on function public.gerar_alertas_inatividade(int) from public, anon;

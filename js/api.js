@@ -390,6 +390,25 @@
         return q.then(ok);
       },
 
+      /* ---- Acompanhamento dos alunos (equipe) ---- */
+      dadosAcompanhamento: function () {
+        var desde = new Date(Date.now() - 62 * 86400000).toISOString();
+        return Promise.all([
+          sb.from('perfis').select('*').eq('papel', 'aluno').eq('pendente', false).order('nome').then(ok),
+          sb.from('sessoes').select('id,aluno_id,treino_id,treino_nome,status,iniciado_em,concluido_em,esforco').gte('iniciado_em', desde).order('iniciado_em', { ascending: false }).limit(1000).then(ok),
+          sb.rpc('ultimos_treinos').then(ok),
+          sb.from('treinos').select('id,aluno_id,nome,ativo').then(ok),
+          sb.from('avaliacoes').select('aluno_id,data,peso,gordura,cintura').order('data', { ascending: false }).limit(2000).then(ok)
+        ]).then(function (r) {
+          var ultimos = {};
+          (r[2] || []).forEach(function (x) { ultimos[x.aluno_id] = x.ultimo; });
+          return { alunos: r[0], sessoes: r[1], ultimos: ultimos, treinos: r[3], avaliacoes: r[4] };
+        });
+      },
+      verificarInatividade: function (dias) {
+        return sb.rpc('gerar_alertas_inatividade', { p_dias: dias }).then(ok);
+      },
+
       /* ---- Mensagens ---- */
       listarMensagens: function (alunoId) {
         return sb.from('mensagens').select('*').eq('aluno_id', alunoId).order('criado_em').limit(500).then(ok);
@@ -1251,6 +1270,47 @@
             return true;
           }).sort(function (a, b) { return b.iniciado_em.localeCompare(a.iniciado_em); }).slice(0, f.limite || 300);
         });
+      },
+
+      dadosAcompanhamento: function () {
+        return exec(function (db) {
+          exigirEquipe();
+          var alunos = db.perfis.filter(function (p) { return p.papel === 'aluno' && !p.pendente && gerencia(p.id); });
+          var ids = {}; alunos.forEach(function (a) { ids[a.id] = true; });
+          var desde = new Date(Date.now() - 62 * 86400000).toISOString(), ultimos = {};
+          db.sessoes.forEach(function (s) {
+            if (!ids[s.aluno_id] || s.status === 'cancelado') return;
+            if (!ultimos[s.aluno_id] || s.iniciado_em > ultimos[s.aluno_id]) ultimos[s.aluno_id] = s.iniciado_em;
+          });
+          return {
+            alunos: alunos,
+            sessoes: db.sessoes.filter(function (s) { return ids[s.aluno_id] && s.iniciado_em >= desde; }).sort(function (a, b) { return b.iniciado_em.localeCompare(a.iniciado_em); }),
+            ultimos: ultimos,
+            treinos: db.treinos.filter(function (t) { return ids[t.aluno_id]; }).map(function (t) { return { id: t.id, aluno_id: t.aluno_id, nome: t.nome, ativo: t.ativo !== false }; }),
+            avaliacoes: db.avaliacoes.filter(function (a) { return ids[a.aluno_id]; }).sort(function (a, b) { return b.data.localeCompare(a.data); })
+          };
+        });
+      },
+      // Cria um aviso (uma vez por período de inatividade) para o professor e o administrador.
+      verificarInatividade: function (dias) {
+        return exec(function (db) {
+          exigirEquipe();
+          dias = Math.max(1, Number(dias) || 7);
+          var n = 0, agora = new Date();
+          db.perfis.forEach(function (a) {
+            if (a.papel !== 'aluno' || !a.ativo || a.pendente || !gerencia(a.id)) return;
+            var ult = null;
+            db.sessoes.forEach(function (s) { if (s.aluno_id === a.id && s.status !== 'cancelado' && (!ult || s.iniciado_em > ult)) ult = s.iniciado_em; });
+            var base = ult || a.criado_em;
+            if (!base || Math.floor((agora - new Date(base)) / 86400000) < dias) return;
+            var jaAvisou = db.notificacoes.some(function (x) { return x.tipo === 'inatividade' && x.aluno_id === a.id && x.criado_em > base; });
+            if (jaAvisou) return;
+            var d = Math.floor((agora - new Date(base)) / 86400000);
+            notificarEquipe(db, 'inatividade', a.nome + ' está sem treinar', ult ? 'Último treino há ' + d + ' dias.' : 'Ainda não registrou nenhum treino (' + d + ' dias desde o cadastro).', a.id);
+            n++;
+          });
+          return n;
+        }, true);
       },
 
       listarMensagens: function (alunoId) {
