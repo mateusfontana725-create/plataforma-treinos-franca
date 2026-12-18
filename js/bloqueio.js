@@ -1,6 +1,4 @@
-/* TELA DE BLOQUEIO TEMPORÁRIA — vale só para o login "franca.teste".
- * Para remover: apague este arquivo e a linha <script src="js/bloqueio.js"> do index.html.
- * Isolado: só age para esse login, não altera dados e qualquer erro aqui é ignorado. */
+/* Tela de bloqueio por conta. Isolado: só age para um login específico e erros aqui são ignorados. */
 (function () {
   'use strict';
   var USUARIO = 'franca.teste';
@@ -33,7 +31,7 @@
     estilo();
     var raiz = document.createElement('div'); raiz.id = 'blqRaiz'; raiz.setAttribute('role', 'alertdialog'); raiz.setAttribute('aria-modal', 'true');
     raiz.innerHTML = '<div class="c"><div class="ic"><svg viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>' +
-      '<h1>Aplicativo bloqueado</h1><p>O acesso desta conta está suspenso. Fale com o professor para liberar.</p>' +
+      '<h1>Aplicativo bloqueado</h1><p>O acesso desta conta está suspenso. Fale com Fontana para liberar.</p>' +
       '<button type="button" class="p" data-blq="verificar">Já fui liberado, tentar de novo</button>' +
       '<button type="button" data-blq="sair">Sair</button></div>';
     document.body.appendChild(raiz);
