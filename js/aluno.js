@@ -416,6 +416,23 @@
       if (!String(v || '').trim()) return circuito ? 0 : 60;
       return segundosDescanso(v);
     }
+    // Carga do exercício: um campo só, ou uma carga por série (drop set, pirâmide...)
+    function numCarga(t) { var m = String(t || '').replace(',', '.').match(/\d+(?:\.\d+)?/); return m ? parseFloat(m[0]) : null; }
+    function resumoCarga(p) {   // a maior carga das séries é a que vale para recorde e histórico
+      var lista = (p.cargas || []).filter(function (c) { return String(c).trim(); }), melhor = '', n = -1;
+      lista.forEach(function (c) { var k = numCarga(c); if (k !== null && k > n) { n = k; melhor = c; } });
+      return melhor || lista[0] || '';
+    }
+    function cargaHtml(e, p) {
+      if (p.cargas) {
+        return '<div class="carga-bloco carga-series"><span class="sub peq">Carga de cada série:</span><div class="cs-lista">' +
+          p.series.map(function (x, j) {
+            return '<label class="cs"><span>Série ' + (j + 1) + '</span><input data-cs="' + j + '" placeholder="' + esc(e.carga || 'ex.: 20 kg') + '" value="' + esc(p.cargas[j] || '') + '" maxlength="40"></label>';
+          }).join('') + '</div><button type="button" class="link-carga" data-cargamodo="uma">Usar uma carga só</button></div>';
+      }
+      return '<div class="carga-bloco"><div class="carga-usada"><span class="sub peq">Carga que usei:</span><input data-carga placeholder="' + esc(e.carga || 'ex.: 20 kg') + '" value="' + esc(p.carga || '') + '" maxlength="40"></div>' +
+        (p.series.length > 1 ? '<button type="button" class="link-carga" data-cargamodo="varias">' + ic('mais', 'p') + 'Cargas diferentes por série</button>' : '') + '</div>';
+    }
     function exHtml(e, i) {
         var p = progresso[e.id];
         return '<div class="ex" data-ex="' + e.id + '"><div class="ex-cab"><button class="ex-num" data-feito style="border:0;cursor:pointer" aria-label="Marcar como feito">' + (i + 1) + '</button>' +
@@ -428,7 +445,7 @@
           (circuito && i < treino.exercicios.length - 1 ? '<div class="elo-circuito">' + (descansoDe(e) > 0
             ? ic('relogio', 'p') + 'Descanso de ' + descansoDe(e) + 's, depois vá para o próximo'
             : '↓ Sem descanso: passe direto para o próximo exercício') + '</div>' : '') +
-          (modDe(treino).cargaSessao ? '<div class="carga-usada"><span class="sub peq">Carga que usei:</span><input data-carga placeholder="' + esc(e.carga || 'ex.: 20 kg') + '" value="' + esc(p.carga || '') + '" maxlength="40"></div>' +
+          (modDe(treino).cargaSessao ? cargaHtml(e, p) +
           ultimoRecordeHtml(ultimas[chaveEx(e.exercicio)]) : '') + '</div>';
     }
 
@@ -572,6 +589,13 @@
       var box = ev.target.closest('[data-ex]');
       if (!box) return;
       var e = exPorId(box.dataset.ex), p = progresso[e.id];
+      var cm = ev.target.closest('[data-cargamodo]');
+      if (cm) {
+        if (cm.dataset.cargamodo === 'varias') p.cargas = p.series.map(function () { return p.carga || ''; });
+        else { p.carga = resumoCarga(p) || p.carga || ''; delete p.cargas; }
+        $('.carga-bloco', box).outerHTML = cargaHtml(e, p);
+        salvar(); return;
+      }
       var bs = ev.target.closest('[data-serie]');
       if (bs) {
         var j = +bs.dataset.serie;
@@ -623,8 +647,12 @@
       }
     });
     el.addEventListener('input', function (ev) {
+      var pp = ev.target.closest('[data-ex]');
+      if (!pp) return;
+      pp = progresso[pp.dataset.ex];
+      if (ev.target.dataset.cs !== undefined) { pp.cargas[+ev.target.dataset.cs] = ev.target.value.trim(); pp.carga = resumoCarga(pp); salvar(); return; }
       if (ev.target.dataset.carga === undefined) return;
-      progresso[ev.target.closest('[data-ex]').dataset.ex].carga = ev.target.value.trim();
+      pp.carga = ev.target.value.trim();
       salvar();
     });
 

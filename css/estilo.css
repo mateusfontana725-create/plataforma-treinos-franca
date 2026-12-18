@@ -662,3 +662,11 @@ h3{font-size:1.2rem;font-weight:700}
 .faixa-demo{background:var(--card);color:var(--texto-2);border-bottom:1px solid var(--borda)}
 .msg-aviso{background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.3);color:var(--texto)}
 .msg-aviso a{color:var(--acento-t)}
+
+/* carga por série */
+.carga-bloco { margin-top: 10px; }
+.carga-bloco .carga-usada { margin-top: 0; }
+.link-carga { background: none; border: 0; color: var(--acento); font: inherit; font-size: .82rem; font-weight: 600; padding: 8px 0 0; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.cs-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-top: 6px; }
+.cs { display: flex; flex-direction: column; gap: 3px; font-size: .75rem; color: var(--texto-2, #8f97a3); }
+.cs input { min-height: 38px; padding: 6px 10px; width: 100%; }

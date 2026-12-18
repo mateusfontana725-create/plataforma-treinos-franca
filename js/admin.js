@@ -1589,7 +1589,7 @@
     var itens = Object.keys(p).filter(function (k) {
       return p[k] && p[k].carga && (p[k].feito || (p[k].series || []).indexOf(true) >= 0);   // carga sugerida de exercício não feito não conta
     }).map(function (k) {
-      return '<span class="chip"><b>' + esc(p[k].nome || 'Ex.') + '</b>' + esc(p[k].carga) + '</span>';
+      return '<span class="chip"><b>' + esc(p[k].nome || 'Ex.') + '</b>' + esc(p[k].cargas && p[k].cargas.filter(function (c) { return c; }).length > 1 ? p[k].cargas.filter(function (c) { return c; }).join(' / ') : p[k].carga) + '</span>';
     });
     return itens.length ? '<div class="chips">' + itens.join('') + '</div>' : '';
   }
